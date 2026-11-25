@@ -193,8 +193,12 @@ export default defineContentScript({
     const OVERLAY_UIS = new WeakMap<HTMLElement, OverlayUi>()
     /** Id of the `<style>` element carrying the host-page effects stylesheet in `document.head` */
     const HOST_EFFECTS_STYLE_ID = 'lotusia-rank-host-effects'
-    /** Primary document root where mutations are observed */
-    const DOCUMENT_ROOT = $(SELECTOR.Container.div.root)
+    /**
+     *  Primary document root where mutations are observed. Assigned once the root element has
+     *  been found (see the Runtime Activation section); the closures below all execute after
+     *  that assignment.
+     */
+    let DOCUMENT_ROOT: JQuery<HTMLElement>
     /**
      *  Host-page effects
      */
