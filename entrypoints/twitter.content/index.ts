@@ -3,13 +3,10 @@
  * Github: https://github.com/LotusiaStewardship
  * License: MIT
  */
-import { Parser } from './parser'
-import { Selector } from './selector'
-import {
-  PostMeta,
-  ProfileMeta,
-  instanceStore,
-} from '@/entrypoints/background/stores'
+import { Parser } from '@/utils/parser'
+import { Selector } from '@/utils/selector'
+import type { PostMeta, ProfileMeta } from '@/entrypoints/background/stores'
+import { instanceStore } from '@/entrypoints/background/stores'
 import { walletMessaging } from '@/entrypoints/background/messaging'
 import { walletStore } from '@/entrypoints/background/stores/wallet'
 import { settingsStore } from '@/entrypoints/background/stores/settings'
