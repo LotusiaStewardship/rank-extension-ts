@@ -9,6 +9,7 @@ import type {
   BlockchainInfo,
   OutPoint,
   ScriptEndpoint,
+  ScriptUtxos,
   SubscribeMsg,
   WsEndpoint,
   Utxo as ChronikUtxo,
@@ -262,7 +263,8 @@ class WalletManager {
       // UTXO is spendable if it is a coinbase and the tip height is 100 blocks or more
       // or it is not a coinbase transaction
       const [txid, outIdx] = outpoint.split('_')
-      if (this.isUtxoSpendable({ txid, outIdx: Number(outIdx) })) {
+      // `txid` is defined: utxo cache keys are always written as `${txid}_${i}`
+      if (this.isUtxoSpendable({ txid: txid!, outIdx: Number(outIdx) })) {
         spendable += value
       }
     }
@@ -280,7 +282,8 @@ class WalletManager {
     const outpoints: OutPoint[] = []
     this.wallet?.utxos?.forEach((_value, outpoint) => {
       const [txid, outIdx] = outpoint.split('_')
-      outpoints.push({ txid, outIdx: Number(outIdx) })
+      // `txid` is defined: utxo cache keys are always written as `${txid}_${i}`
+      outpoints.push({ txid: txid!, outIdx: Number(outIdx) })
     })
     return outpoints
   }
@@ -289,8 +292,9 @@ class WalletManager {
     return Array.from(this.wallet?.utxos?.entries() ?? [])
       .map(([outpoint, utxo]) => {
         const [txid, outIdx] = outpoint.split('_')
+        // `txid` is defined: utxo cache keys are always written as `${txid}_${i}`
         return {
-          outpoint: { txid, outIdx: Number(outIdx) },
+          outpoint: { txid: txid!, outIdx: Number(outIdx) },
           value: BigInt(utxo.value),
         }
       })
@@ -607,33 +611,31 @@ class WalletManager {
   private handleWsAddedToMempool: EventProcessor = async (data: EventData) => {
     const txid = data as string
     const tx = await this.chronik.tx(txid)
-    // Marker-excluding scan (pure util, unit tested in __tests__/marker.test.ts):
-    // the ADR 004 split marker (value -2, always the last output) is never
-    // a payment to this wallet; already-cached outpoints are skipped; the
-    // first wallet output wins.
-    const receiveIdx = firstWalletReceiveIndex(tx, this.scriptHex, i =>
-      this.wallet.utxos.has(`${txid}_${i}`),
-    )
-    if (receiveIdx === null) return
-    const outpoint = `${txid}_${receiveIdx}`
-    // `receiveIdx` is a valid index into `tx.outputs` returned by the scan
-    const output = tx.outputs[receiveIdx]!
-    console.log(
-      `AddedToMempool: received ${toXPI(output.value)} Lotus, saving utxo to cache`,
-    )
-    // calculate total balance with new output
-    const balance = BigInt(this.balance.total)
-    const value = BigInt(output.value)
-    // add new data to wallet state
-    this.balance.total = (balance + value).toString()
-    // height is -1 for mempool utxos
-    this.wallet.utxos.set(outpoint, {
-      value: output.value,
-      height: -1,
-      isCoinbase: tx.isCoinbase,
-    })
-    // save mutable wallet state to localStorage and return
-    return await saveMutableWalletState(this.mutableWalletState)
+    for (let i = 0; i < tx.outputs.length; i++) {
+      const outpoint = `${txid}_${i}`
+      if (!this.wallet.utxos.has(outpoint)) {
+        // `output` is defined: `i` is indexed inside the `tx.outputs.length` loop bound
+        const output = tx.outputs[i]!
+        if (this.scriptHex == output.outputScript) {
+          console.log(
+            `AddedToMempool: received ${toXPI(output.value)} Lotus, saving utxo to cache`,
+          )
+          // calculate total balance with new output
+          const balance = BigInt(this.balance.total)
+          const value = BigInt(output.value)
+          // add new data to wallet state
+          this.balance.total = (balance + value).toString()
+          // height is -1 for mempool utxos
+          this.wallet.utxos.set(outpoint, {
+            value: output.value,
+            height: -1,
+            isCoinbase: tx.isCoinbase,
+          })
+          // save mutable wallet state to localStorage and return
+          return await saveMutableWalletState(this.mutableWalletState)
+        }
+      }
+    }
   }
   /**
    * Handles when a transaction is removed from the mempool
@@ -824,7 +826,8 @@ class WalletManager {
         continue
       }
       const { txid, outIdx } = outpoint
-      const { state } = results[i]
+      // `results[i]` is defined: `i` is indexed inside the `results.length` loop bound
+      const { state } = results[i]!
       switch (state) {
         case 'NO_SUCH_OUTPUT':
         case 'NO_SUCH_TX':
@@ -854,7 +857,8 @@ class WalletManager {
       if (!result.length) {
         return
       }
-      const [{ utxos }] = result
+      // `result` has a first element: the `result.length` guard above returned otherwise
+      const [{ utxos }] = result as [ScriptUtxos]
       for (const utxo of utxos) {
         yield utxo
       }
