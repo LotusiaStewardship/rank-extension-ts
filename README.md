@@ -33,7 +33,7 @@ Posts that have accummulated a negative reputation (i.e. more downvotes than upv
 
 ## Styling
 
-The popup consumes the Lotusia design model through `@lotusia/theme` and `@lotusia/ui`, both pinned at exactly `0.4.0`. `entrypoints/popup/app.css` carries the documented plain-Vue import chain and nothing else:
+The popup consumes the Lotusia design model through `@lotusia/theme` and `@lotusia/ui`, both pinned at exactly `0.6.2`. `entrypoints/popup/app.css` carries the documented plain-Vue import chain and nothing else:
 
 ```css
 @import "tailwindcss";
