@@ -41,6 +41,7 @@ import {
   BufferUtil,
   Input,
   PublicKeyHashInput,
+  SPLIT_MARKER_SCRIPT_HEX,
 } from 'xpi-ts/lib/bitcore'
 import { walletStore } from '@/entrypoints/background/stores'
 const { saveChainState, saveMutableWalletState, loadWalletState } = walletStore
@@ -607,6 +608,12 @@ class WalletManager {
       if (!this.wallet.utxos.has(outpoint)) {
         // `output` is defined: `i` is indexed inside the `tx.outputs.length` loop bound
         const output = tx.outputs[i]!
+        // ADR 004 split marker (value -2 on the split marker script, always
+        // the last output): protocol bookkeeping, never a coin — not a
+        // payment to this wallet, never a UTXO, never in a balance sum.
+        if (output.outputScript === SPLIT_MARKER_SCRIPT_HEX) {
+          continue
+        }
         if (this.scriptHex == output.outputScript) {
           console.log(
             `AddedToMempool: received ${toXPI(output.value)} Lotus, saving utxo to cache`,

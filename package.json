@@ -38,6 +38,6 @@
     "vite-svg-loader": "5.1.0",
     "vue-tsc": "2.2.10",
     "wxt": "0.21.4",
-    "xpi-ts": "0.4.1"
+    "xpi-ts": "file:../xpi-ts-dev-457"
   }
 }
