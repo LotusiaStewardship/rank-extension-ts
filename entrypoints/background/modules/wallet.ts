@@ -44,6 +44,7 @@ import {
   SPLIT_MARKER_SCRIPT_HEX,
 } from 'xpi-ts/lib/bitcore'
 import { walletStore } from '@/entrypoints/background/stores'
+import { adr004ChainAnchor, adr004ForkId } from '@/utils/adr004'
 const { saveChainState, saveMutableWalletState, loadWalletState } = walletStore
 /**
  * Local types
@@ -1001,6 +1002,27 @@ class WalletManager {
     }
 
     // Finalize tx
+    // ADR 004 rule 1: the split marker is the last output of every
+    // send-shaped transaction, rank votes included. A marker transaction
+    // is valid on both sides of the activation boundary, and the SDK
+    // slots the change output in before it and excludes the -2 from its
+    // value sums.
+    tx.addSplitMarker()
+    // ADR 004 rule 2: while the rules are active for the network (the
+    // gate in utils/adr004: wall clock past the activation instant plus
+    // a 2-hour safety margin, because median-time-past trails wall
+    // clock), every signature commits to the chain anchor; before that
+    // the signatures stay unanchored, exactly as they were pre-ADR 004.
+    const rankChainAnchor = adr004ChainAnchor()
+    if (rankChainAnchor) {
+      tx.chainAnchor(rankChainAnchor)
+    }
+    // ADR 003 rides the same gate (same instants): pin the fork id the
+    // signatures commit to while the rules are active for the network.
+    const rankForkId = adr004ForkId()
+    if (rankForkId !== null) {
+      tx.forkId = rankForkId as Transaction['forkId']
+    }
     tx.sign(this.wallet.signingKey)
     const verified = tx.verify()
     switch (typeof verified) {
@@ -1070,6 +1092,27 @@ class WalletManager {
         script: WalletBuilder.scriptFromAddress(outAddress),
       }),
     )
+    // ADR 004 rule 1: the split marker is the last output of every send.
+    // A marker transaction is valid on both sides of the activation
+    // boundary, and the actual fee is computed by the SDK at
+    // serialization, where the change output absorbs the marker's 34
+    // bytes (the -2 value is excluded from the value sums).
+    tx.addSplitMarker()
+    // ADR 004 rule 2: while the rules are active for the network (the
+    // gate in utils/adr004: wall clock past the activation instant plus
+    // a 2-hour safety margin, because median-time-past trails wall
+    // clock), every signature commits to the chain anchor; before that
+    // the signatures stay unanchored, exactly as they were pre-ADR 004.
+    const sendChainAnchor = adr004ChainAnchor()
+    if (sendChainAnchor) {
+      tx.chainAnchor(sendChainAnchor)
+    }
+    // ADR 003 rides the same gate (same instants): pin the fork id the
+    // signatures commit to while the rules are active for the network.
+    const sendForkId = adr004ForkId()
+    if (sendForkId !== null) {
+      tx.forkId = sendForkId as Transaction['forkId']
+    }
     tx.sign(this.wallet.signingKey)
     const verified = tx.verify()
     switch (typeof verified) {
@@ -1159,6 +1202,9 @@ class WalletManager {
       }
       // Add a dummy output to estimate size
       tx.to(outAddress, Number(totalValue))
+      // A dummy split marker rides the estimate too, so the fee covers
+      // the 34 bytes it adds (ADR 004 rule 1).
+      tx.addSplitMarker()
       const estimatedSize = tx.estimatedSize
       const fee = BigInt(estimatedSize * 2)
       // Remove dummy output and add real output with fee subtracted
@@ -1169,6 +1215,22 @@ class WalletManager {
         continue
       }
       tx.to(outAddress, Number(outputValue))
+      // ADR 004 rule 1: the split marker is the last output of every
+      // send; its value (-2) is excluded from the SDK's value sums.
+      tx.addSplitMarker()
+      // ADR 004 rule 2: while the rules are active for the network (the
+      // gate in utils/adr004), every signature commits to the chain
+      // anchor; before that the signatures stay unanchored.
+      const consolidateChainAnchor = adr004ChainAnchor()
+      if (consolidateChainAnchor) {
+        tx.chainAnchor(consolidateChainAnchor)
+      }
+      // ADR 003 rides the same gate (same instants): pin the fork id the
+      // signatures commit to while the rules are active for the network.
+      const consolidateForkId = adr004ForkId()
+      if (consolidateForkId !== null) {
+        tx.forkId = consolidateForkId as Transaction['forkId']
+      }
       tx.sign(this.wallet.signingKey)
       const verified = tx.verify()
       if (verified !== true) {
