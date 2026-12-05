@@ -41,10 +41,10 @@ import {
   BufferUtil,
   Input,
   PublicKeyHashInput,
-  SPLIT_MARKER_SCRIPT_HEX,
 } from 'xpi-ts/lib/bitcore'
 import { walletStore } from '@/entrypoints/background/stores'
 import { adr004ChainAnchor, adr004ForkId } from '@/utils/adr004'
+import { firstWalletReceiveIndex } from '@/utils/marker'
 const { saveChainState, saveMutableWalletState, loadWalletState } = walletStore
 /**
  * Local types
@@ -604,37 +604,33 @@ class WalletManager {
   private handleWsAddedToMempool: EventProcessor = async (data: EventData) => {
     const txid = data as string
     const tx = await this.chronik.tx(txid)
-    for (let i = 0; i < tx.outputs.length; i++) {
-      const outpoint = `${txid}_${i}`
-      if (!this.wallet.utxos.has(outpoint)) {
-        // `output` is defined: `i` is indexed inside the `tx.outputs.length` loop bound
-        const output = tx.outputs[i]!
-        // ADR 004 split marker (value -2 on the split marker script, always
-        // the last output): protocol bookkeeping, never a coin — not a
-        // payment to this wallet, never a UTXO, never in a balance sum.
-        if (output.outputScript === SPLIT_MARKER_SCRIPT_HEX) {
-          continue
-        }
-        if (this.scriptHex == output.outputScript) {
-          console.log(
-            `AddedToMempool: received ${toXPI(output.value)} Lotus, saving utxo to cache`,
-          )
-          // calculate total balance with new output
-          const balance = BigInt(this.balance.total)
-          const value = BigInt(output.value)
-          // add new data to wallet state
-          this.balance.total = (balance + value).toString()
-          // height is -1 for mempool utxos
-          this.wallet.utxos.set(outpoint, {
-            value: output.value,
-            height: -1,
-            isCoinbase: tx.isCoinbase,
-          })
-          // save mutable wallet state to localStorage and return
-          return await saveMutableWalletState(this.mutableWalletState)
-        }
-      }
-    }
+    // Marker-excluding scan (pure util, unit tested in test/marker.test.ts):
+    // the ADR 004 split marker (value -2, always the last output) is never
+    // a payment to this wallet; already-cached outpoints are skipped; the
+    // first wallet output wins.
+    const receiveIdx = firstWalletReceiveIndex(tx, this.scriptHex, i =>
+      this.wallet.utxos.has(`${txid}_${i}`),
+    )
+    if (receiveIdx === null) return
+    const outpoint = `${txid}_${receiveIdx}`
+    // `receiveIdx` is a valid index into `tx.outputs` returned by the scan
+    const output = tx.outputs[receiveIdx]!
+    console.log(
+      `AddedToMempool: received ${toXPI(output.value)} Lotus, saving utxo to cache`,
+    )
+    // calculate total balance with new output
+    const balance = BigInt(this.balance.total)
+    const value = BigInt(output.value)
+    // add new data to wallet state
+    this.balance.total = (balance + value).toString()
+    // height is -1 for mempool utxos
+    this.wallet.utxos.set(outpoint, {
+      value: output.value,
+      height: -1,
+      isCoinbase: tx.isCoinbase,
+    })
+    // save mutable wallet state to localStorage and return
+    return await saveMutableWalletState(this.mutableWalletState)
   }
   /**
    * Handles when a transaction is removed from the mempool

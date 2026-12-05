@@ -12,6 +12,8 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "compile": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "typecheck": "node scripts/typecheck.mjs",
     "postinstall": "wxt prepare"
   },
@@ -36,6 +38,7 @@
     "vite": "6.3.5",
     "vite-plugin-node-polyfills": "0.26.0",
     "vite-svg-loader": "5.1.0",
+    "vitest": "4.1.10",
     "vue-tsc": "2.2.10",
     "wxt": "0.21.4",
     "xpi-ts": "file:../xpi-ts-dev-457"
