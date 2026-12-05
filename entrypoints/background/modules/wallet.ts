@@ -604,7 +604,7 @@ class WalletManager {
   private handleWsAddedToMempool: EventProcessor = async (data: EventData) => {
     const txid = data as string
     const tx = await this.chronik.tx(txid)
-    // Marker-excluding scan (pure util, unit tested in test/marker.test.ts):
+    // Marker-excluding scan (pure util, unit tested in __tests__/marker.test.ts):
     // the ADR 004 split marker (value -2, always the last output) is never
     // a payment to this wallet; already-cached outpoints are skipped; the
     // first wallet output wins.
