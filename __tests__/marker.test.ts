@@ -17,6 +17,7 @@ import { describe, it, expect } from 'vitest'
 import { SPLIT_MARKER_SCRIPT_HEX } from 'xpi-ts/lib/bitcore'
 import {
   firstWalletReceiveIndex,
+  isSplitMarkerOutput,
   isSplitMarkerScriptHex,
 } from '@/utils/marker'
 
@@ -155,5 +156,57 @@ describe('firstWalletReceiveIndex (mempool-added handler scan)', () => {
       { outputScript: SPLIT_MARKER_SCRIPT_HEX, value: '-2' },
     ])
     expect(firstWalletReceiveIndex(tx, OWN_SCRIPT_HEX)).toBeNull()
+  })
+})
+
+// ─── Marker predicate: script AND value ─────────────────────────────────
+
+describe('isSplitMarkerOutput (script AND -2 value)', () => {
+  it('matches the marker output: marker script and exactly -2', () => {
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, '-2')).toBe(true)
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, -2)).toBe(true)
+  })
+
+  it('a POSITIVE value on the marker script is NOT the marker (a genuine payment)', () => {
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, '1000')).toBe(false)
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, '546')).toBe(false)
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, '0')).toBe(false)
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, '-1')).toBe(false)
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, '-3')).toBe(false)
+  })
+
+  it('the -2 value on any other script is not the marker', () => {
+    expect(isSplitMarkerOutput(OWN_SCRIPT_HEX, '-2')).toBe(false)
+  })
+
+  it('missing or unparseable values never match (never silently hidden)', () => {
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, undefined)).toBe(false)
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, null)).toBe(false)
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, '')).toBe(false)
+    expect(isSplitMarkerOutput(SPLIT_MARKER_SCRIPT_HEX, 'not-a-number')).toBe(
+      false,
+    )
+  })
+})
+
+// ─── Squatted marker-script outputs are genuine payments ────────────────
+
+describe('pre-activation squatted marker-script outputs (positive value)', () => {
+  it('a positive-value marker-script output IS treated as a receive candidate, not hidden', () => {
+    // A wallet whose script payload matches the marker script's payload
+    // is the marker script's owner; their squatted pre-activation output
+    // is a genuine payment and must not be swallowed by the guard.
+    const markerScriptOwner = SPLIT_MARKER_SCRIPT_HEX
+    const tx = txOf([
+      { outputScript: markerScriptOwner, value: '1234' },
+      { outputScript: SPLIT_MARKER_SCRIPT_HEX, value: '-2' },
+    ])
+    // The true marker AFTER the squat is still excluded
+    expect(firstWalletReceiveIndex(tx, markerScriptOwner)).toBe(0)
+  })
+
+  it('the true -2 marker stays excluded even when it is the only output', () => {
+    const tx = txOf([{ outputScript: SPLIT_MARKER_SCRIPT_HEX, value: '-2' }])
+    expect(firstWalletReceiveIndex(tx, SPLIT_MARKER_SCRIPT_HEX)).toBeNull()
   })
 })
