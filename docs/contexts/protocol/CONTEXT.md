@@ -25,10 +25,17 @@ carries identifiers and signed outcomes, never keys.
 - **Service endpoints (`utils/constants.ts`):** the RANK API, chronik,
   and explorer origins, and the manifest `host_permissions` /
   `externally_connectable` that authorize them.
-- **The dashboard handshake (W1):** the extension side of protocol v1:
-  discovery over postMessage, `connected(version)` only through
-  `chrome.runtime` messaging from the gateway origin, heartbeats on the
-  authenticated channel.
+- **The dashboard handshake (W1):** the extension side of protocol v1,
+  implemented in `utils/extension-protocol.ts` (the pure contract:
+  envelope, channel pinning, origins, nonce ledger, builders, handlers),
+  `entrypoints/dashboard.content/index.ts` (the postMessage presence
+  responder on the dashboard origin), and
+  `entrypoints/background/modules/dashboard.ts` (the authenticated
+  connect / heartbeat / state driver behind the manifest's
+  `externally_connectable` list). `connected(version)` is reachable only
+  through the `chrome.runtime` channel from the gateway origin;
+  postMessage answers presence only and a connect-ack there is a forgery
+  tell (dashboard ADR-0011).
 
 ## Invariants
 
