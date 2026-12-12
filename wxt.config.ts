@@ -33,10 +33,6 @@ export default defineConfig({
       matches: [
         // The production dashboard origin.
         'https://web.lotusia.org/*',
-        // DEV-ONLY: the local dashboard dev server, allowed for the live
-        // handshake test. Not cleared for a published build; remove this
-        // entry before release.
-        'http://localhost:3000/*',
       ],
     },
   },

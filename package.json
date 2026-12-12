@@ -2,7 +2,7 @@
   "name": "rank-extension-ts",
   "description": "The Lotusia reputation extension: a Lotus wallet and vote surface for X (Twitter)",
   "private": true,
-  "version": "1.4.0-beta",
+  "version": "2.0.0",
   "type": "module",
   "engines": {
     "node": ">=24.0.0 <25.0.0",
