@@ -4,10 +4,14 @@ import { LPageHeader } from '@lotusia/ui'
 import LoadingSpinnerMessage from '@/components/LoadingSpinnerMessage.vue'
 import GiveLotusResult from '@/components/pages/give/GiveLotusResult.vue'
 import GiveLotusEmptyWallet from '@/components/pages/give/GiveLotusEmptyWallet.vue'
-import AddressScanButton from '../buttons/AddressScanButton.vue'
 /** Modules and type imports */
 import { walletMessaging } from '@/entrypoints/background/messaging'
 import { WalletTools } from '@/entrypoints/background/modules/wallet'
+import {
+  evaluateGiveAddress,
+  evaluateGiveAmount,
+  type FieldStatus,
+} from '@/entrypoints/popup/give-form'
 /**
  * Vue definitions
  */
@@ -30,41 +34,19 @@ const processing = shallowRef(false)
 const spendableBalanceXPI = computed(() => toLotusUnits(props.spendableBalance).toString().split('.')[0])
 const spendableBalanceDecimal = computed(() => toLotusUnits(props.spendableBalance).toString().split('.')[1])
 const isInputDataValid = computed(() => outValueValidationStatus.value === 'success' && outAddressValidationStatus.value === 'success')
-/** Input field validation enforcing Lotus address using bitcore-lib */
-const outAddressValidationStatus = computed(() => {
-  if (isValidAddress(outAddress.value)) {
-    return 'success'
+/** Input field validation enforcing a Lotus address through bitcore-lib */
+const outAddressValidationStatus = computed(() =>
+  evaluateGiveAddress(outAddress.value, isValidAddress),
+)
+/** Input field validation enforcing balance and decimal units; an overlong fraction is truncated in place */
+const outValueValidationStatus = ref<FieldStatus>(undefined)
+watchEffect(() => {
+  const { status, value } = evaluateGiveAmount(outValue.value, props.spendableBalance)
+  // write the (possibly truncated) amount back to the field
+  if (value !== outValue.value) {
+    outValue.value = value
   }
-  if (outAddress.value.length > 0) {
-    return 'error'
-  }
-  return
-})
-/** Input field validation enforcing balance and decimal units */
-const outValueValidationStatus = computed(() => {
-  const outValueStr = outValue.value.toString()
-  // split and validate float if necessary
-  if (outValueStr.includes('.')) {
-    // split float precision
-    const [int, float] = outValueStr.split('.')
-    // `float` is defined: the `includes('.')` guard means `split('.')` returned two parts
-    if (float!.length > WALLET_LOTUS_DECIMAL_PRECISION) {
-      // truncate input field value
-      const floatTrunc = float!.slice(0, WALLET_LOTUS_DECIMAL_PRECISION)
-      outValue.value = `${int}.${floatTrunc}`
-      return
-    }
-  }
-  // enforce 6 decimal places
-  const outValueInt = Number(outValue.value)
-  const spendableBalanceInt = toLotusUnits(props.spendableBalance)
-  if (outValueInt > 0 && outValueInt <= spendableBalanceInt) {
-    return 'success'
-  }
-  if (outValue.value.length > 0) {
-    return 'error'
-  }
-  return
+  outValueValidationStatus.value = status
 })
 /**
  * Functions
@@ -100,16 +82,6 @@ async function giveLotus() {
   giveTxid.value = txidOrError
   resetForm()
 }
-/**
- * Open the camera to scan a Lotus address
- */
-async function openScanner() {
-  const device = await navigator.mediaDevices.getUserMedia({
-    video: true,
-  })
-  const videoTracks = device.getVideoTracks()
-  videoTracks.map(track => console.log(track))
-}
 </script>
 
 <template>
@@ -120,7 +92,6 @@ async function openScanner() {
       </template>
     </LPageHeader>
     <GiveLotusEmptyWallet v-if="spendableBalance === '0'" />
-    <!-- <GiveLotusConsolidateWallet v-else-if="needsUtxoConsolidation" /> -->
     <template v-else>
       <!-- Friend's Lotus address -->
       <div class="py-2 flex">
@@ -135,33 +106,20 @@ async function openScanner() {
                 : 'border-border-strong'" />
           <p class="mt-1 text-xs text-content-muted">
             Copy and paste your friend's Lotus address here
-            <!--, or click/tap the
-          camera button to scan their QR code-->
           </p>
-          <!--
-        <div class="flex-grow right-0">
-          <AddressScanButton @click="openScanner" />
-        </div>
-        -->
         </div>
       </div>
       <!-- Amount of Lotus to Give -->
       <div class="py-2 flex">
         <div class="flex-grow">
           <label for="give-amount" class="block text-sm font-medium text-content">Amount of Lotus to Give</label>
-          <div class="relative mt-1">
-            <input id="give-amount" v-model="outValue" type="number" :disabled="processing"
-              class="w-full rounded-lg border bg-surface px-3 py-1.5 pr-24 text-sm text-content disabled:opacity-50"
-              :class="outValueValidationStatus === 'success'
-                ? 'border-success'
-                : outValueValidationStatus === 'error'
-                  ? 'border-danger'
-                  : 'border-border-strong'" />
-            <button type="button" disabled
-              class="absolute right-1 top-1 bottom-1 rounded-md border border-border-strong px-2 text-xs font-medium text-primary-text">
-              Give All
-            </button>
-          </div>
+          <input id="give-amount" v-model="outValue" type="number" :disabled="processing" min="0" step="0.000001"
+            class="mt-1 w-full rounded-lg border bg-surface px-3 py-1.5 text-sm text-content disabled:opacity-50"
+            :class="outValueValidationStatus === 'success'
+              ? 'border-success'
+              : outValueValidationStatus === 'error'
+                ? 'border-danger'
+                : 'border-border-strong'" />
         </div>
       </div>
       <!-- Give Now button and spendable balance -->
@@ -173,7 +131,8 @@ async function openScanner() {
         </div>
         <div class="text-primary-text">
           <span class="text-sm">
-            {{ spendableBalanceXPI }}.<span class="text-xs">{{ spendableBalanceDecimal }}</span>
+            {{ spendableBalanceXPI }}.<span class="text-xs">{{ spendableBalanceDecimal }}
+            </span>
             XPI spendable
           </span>
         </div>

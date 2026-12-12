@@ -12,12 +12,16 @@
  * InstanceTools builds and reads the challenge headers the RANK API uses:
  * the WWW-Authenticate BlockDataSig challenge (blockhash then blockheight,
  * exactly two parameters) and the base64 Authorization payload
- * `<json>:::<signature>` with a 420-block freshness window.
+ * `<json>:::<signature>` with a 420-block freshness window. The parser
+ * decodes the builder's base64 form, so a built header round-trips (DEV-559;
+ * v1's parser read the raw pre-base64 form and could never parse a real
+ * header). The wire form is unchanged from v1.
  *
- * Pinned sharp edges: an 11-digit blockheight is silently truncated to its
- * first 10 digits by the parameter regex; parameter order is positional,
- * so blockheight-before-blockhash fails the hash check; and a garbage
- * Authorization payload throws from JSON.parse rather than returning null.
+ * Pinned sharp edges: parameter order is positional, so
+ * blockheight-before-blockhash fails the hash check; a height beyond the
+ * safe-integer range fails closed instead of being mangled; and an
+ * Authorization payload whose data half is non-JSON throws from JSON.parse
+ * rather than returning null.
  *
  * Reference: utils/functions.ts (newInstance), utils/constants.ts (HTTP)
  * Reference: entrypoints/background/modules/instance.ts (InstanceTools)
@@ -102,22 +106,25 @@ describe('Authorization header build and parse', () => {
     expect(decoded).toBe(`${authDataStr}:::sig123`)
   })
 
-  it('the built header does NOT round-trip: the parser expects the raw :::-joined form', () => {
-    // Pinned sharp edge: toAuthorizationHeader base64-encodes the whole
-    // payload, so the ':::' delimiter never appears in what the parser
-    // receives, and parseAuthorizationHeader returns null on a real
-    // built header. The parse path only works on the raw pre-base64 form.
+  it('round-trips: the parser decodes what the builder encoded (DEV-559 fix)', () => {
+    // Former pinned sharp edge: v1's parser read the raw pre-base64 form, so
+    // a real built header could never be parsed back. The fix decodes the
+    // base64 payload before splitting on the delimiter; the wire form is
+    // unchanged, so what reaches the API is byte-identical to v1.
     const header = InstanceTools.toAuthorizationHeader(authDataStr, 'sig123')
     expect(
       InstanceTools.parseAuthorizationHeader(`Authorization ${header}`),
-    ).toBeNull()
+    ).toEqual(JSON.parse(authDataStr))
   })
 
-  it('parses the raw :::-joined payload (no base64)', () => {
-    const parsed = InstanceTools.parseAuthorizationHeader(
-      `Authorization ${authDataStr}:::sig123`,
-    )
-    expect(parsed).toEqual(JSON.parse(authDataStr))
+  it('rejects the raw :::-joined payload (the parser reads only the base64 wire form)', () => {
+    // The base64 decoder is lenient, but the raw form carries no delimiter in
+    // decodable form, so the raw pre-base64 shape does not parse.
+    expect(
+      InstanceTools.parseAuthorizationHeader(
+        `Authorization ${authDataStr}:::sig123`,
+      ),
+    ).toBeNull()
   })
 
   it('rejects a non-Authorization prefix', () => {
@@ -134,10 +141,21 @@ describe('Authorization header build and parse', () => {
     ).toBeNull()
   })
 
-  it('a raw non-JSON payload throws from JSON.parse (no guard)', () => {
+  it('a payload whose data half is not JSON throws from JSON.parse (no guard)', () => {
+    // Carried v1 behavior: a decoded payload that carries the delimiter but
+    // has non-JSON on the data side is not converted to null, it throws.
+    const encoded = Buffer.from('not-json:::sig').toString('base64')
     expect(() =>
-      InstanceTools.parseAuthorizationHeader('Authorization not-json:::sig'),
+      InstanceTools.parseAuthorizationHeader(`Authorization ${encoded}`),
     ).toThrow()
+  })
+
+  it('garbage that decodes without the delimiter is rejected, not thrown', () => {
+    // A payload that is not base64 at all decodes to bytes without the
+    // delimiter, so the signature half is missing and the parse returns null.
+    expect(
+      InstanceTools.parseAuthorizationHeader('Authorization not-json:::sig'),
+    ).toBeNull()
   })
 })
 
@@ -192,13 +210,22 @@ describe('WWW-Authenticate challenge parse (BlockDataSig)', () => {
     ).toBeNull()
   })
 
-  it('an 11-digit blockheight is silently truncated to its first 10 digits', () => {
-    // The parameter regex matches \d{1,10}, so the first ten digits become
-    // the height and the trailing digit is dropped without any error.
+  it('an 11-digit blockheight parses in full (DEV-559 fix)', () => {
+    // Former pinned sharp edge: the parameter regex matched \d{1,10}, so the
+    // first ten digits became the height and the trailing digit was dropped
+    // without any error. The digit run is now matched in full.
     const parsed = InstanceTools.parseAuthenticateHeader(
       `BlockDataSig blockhash=${HASH} blockheight=12345678901`,
     )
-    expect(parsed).toEqual({ blockhash: HASH, blockheight: '1234567890' })
+    expect(parsed).toEqual({ blockhash: HASH, blockheight: '12345678901' })
+  })
+
+  it('a height beyond the safe-integer range is rejected, not truncated', () => {
+    expect(
+      InstanceTools.parseAuthenticateHeader(
+        `BlockDataSig blockhash=${HASH} blockheight=${'9'.repeat(20)}`,
+      ),
+    ).toBeNull()
   })
 
   it('an unknown scheme is rejected', () => {
