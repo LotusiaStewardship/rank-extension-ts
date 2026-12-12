@@ -1,6 +1,6 @@
 # Wallet context contract
 
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-12 (W2 rebuild, DEV-557)
 
 ## Responsibility
 
@@ -16,7 +16,8 @@ sees key material or signs anything.
   p2pkh script. Golden vectors pinned in
   `__tests__/characterization-bip44.test.ts`.
 - **UTXO state:** the cache keyed `${txid}_${index}`, balance
-  (total and spendable, coinbase maturity at 100 confirmations),
+  (total and spendable, derived from the cache; coinbase maturity at
+  100 confirmations, and a mempool coinbase is never mature),
   reconciliation against chronik, and the split-marker exclusion rules
   (`utils/marker.ts`, pinned in `__tests__/marker.test.ts`).
 - **Transaction crafting:** send shape and fee/change semantics,
@@ -25,10 +26,18 @@ sees key material or signs anything.
   `__tests__/characterization-send.test.ts`,
   `__tests__/characterization-rank-opreturn.test.ts`, and
   `__tests__/characterization-consolidation.test.ts`.
-- **Signing gates (`utils/chain-anchor.ts`):** the chain anchor and
-  fork id resolved against the node's median-time-past, with the
-  wall-clock offline fallback and the regtest/test override hooks
-  (pinned in `__tests__/chain-anchor.test.ts`).
+- **Signing (`modules/wallet-signing.ts`):** every send, vote, and
+  consolidation signs through one ADR 004 funnel: the chain anchor and
+  fork id gates are resolved per send against their own instants
+  (`utils/chain-anchor.ts`, pinned in `__tests__/chain-anchor.test.ts`),
+  and signatures are `SIGHASH_ALL | SIGHASH_FORKID` only, with
+  NONE and SINGLE refused by the SDK while the anchor is committed
+  (structurally pinned in `__tests__/wallet-v2-signing.test.ts`).
+- **Runtime subsystems (v2 rebuild, DEV-557):** the serialized event
+  queue (`modules/wallet-queue.ts`; every websocket event, popup
+  operation, and periodic reconciliation runs strictly one at a time),
+  UTXO-cache helpers (`modules/wallet-utxo.ts`), and the websocket
+  keep-alive supervisor (`modules/wallet-lifecycle.ts`).
 - **Persistence:** wallet state in `chrome.storage.local` via the
   background stores (key storage parity, ADR-0003).
 
@@ -70,7 +79,19 @@ sees key material or signs anything.
 
 ## Open questions
 
-None active. The known sharp edges are recorded as pinned
-characterization values (silent profileId lowercasing, variable-length
-twitter postId vs the SDK decoder, consolidation trigger never firing)
-and return with the W2 wallet rebuild.
+The v1 sharp edges pinned as characterization values were decided in the
+W2 rebuild (DEV-557), each recorded at its site in
+`entrypoints/background/modules/wallet.ts`:
+
+- **Carried in Wallet (on-chain byte compatibility):** silent profileId
+  lowercasing, and the variable-length twitter postId the SDK decoder
+  cannot read back. Both change on-chain bytes the dashboard indexer and
+  explorer parse; fixing either is a protocol decision owned with the
+  indexer, not a wallet-wave cleanup.
+- **Carried in Wallet (policy deferred):** the
+  `needsUtxoConsolidation` trigger can never fire. Its real policy
+  belongs with the wave that rebuilds the popup and messaging surface;
+  defrag stays user-invoked.
+- **Not Wallet-owned:** the Authorization builder/parser base64 mismatch
+  and the 10-digit blockheight truncation live in the instance module
+  (`modules/instance.ts`), outside the wallet boundary.
