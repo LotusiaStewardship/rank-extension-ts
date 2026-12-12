@@ -7,13 +7,14 @@
 /**
  * Host-page effects stylesheet (Shadow Overlay context, ADR-006).
  *
- * Every rule here styles HOST elements (x.com's own DOM): post hiding, post blur, vote button
- * colouring, and the avatar reputation badges. None of it may live inside the overlay's shadow
- * root, and none of it may carry Tailwind, Preflight, or any reset, because a document-level
- * reset restyles the host page. The content entrypoint injects this file into `document.head`
- * as a plain string at startup; it is deliberately NOT a normal import, because with
- * `cssInjectionMode: 'ui'` every stylesheet the entrypoint imports is compiled into the shadow
- * root's CSS instead.
+ * Every rule here styles HOST elements (x.com's own DOM): post hiding, post blur, and the
+ * avatar reputation badges, on both the logged-in app DOM and the server-rendered guest DOM
+ * (DEV-402). None of it may live inside an island's shadow root, and none of it may carry
+ * Tailwind, Preflight, or any reset, because a document-level reset restyles the host page.
+ * The content entrypoint injects this file into `document.head` as a plain string at startup;
+ * it is deliberately NOT a normal import, because with `cssInjectionMode: 'ui'` every
+ * stylesheet the entrypoint imports is compiled into the shadow roots instead. The vote
+ * controls live inside their island's shadow root, so no host rules for them exist here.
  *
  * Nothing is declared on the document root. Every custom property is prefixed `--rank-` and is
  * declared on the extension-owned rules that consume it, so a host page defining the same names
@@ -22,12 +23,10 @@
  */
 
 /**
- * The neutral sentiment value and the derived badge colour, declared on the vote buttons and
- * avatar badges that consume them. The `[data-vote-ratio]` mapping below overrides
- * `--rank-sentiment-color` per badge.
+ * The neutral sentiment value and the derived badge colour, declared on the avatar badges that
+ * consume them. The `[data-vote-ratio]` mapping below overrides `--rank-sentiment-color` per
+ * badge.
  */
-.upvote-button,
-.downvote-button,
 .avatar-reputation,
 .popup-avatar-reputation,
 .quote-tweet-avatar-reputation,
@@ -37,8 +36,6 @@
   --rank-sentiment-color: var(--rank-sentiment-neutral);
 }
 @media (prefers-color-scheme: dark) {
-  .upvote-button,
-  .downvote-button,
   .avatar-reputation,
   .popup-avatar-reputation,
   .quote-tweet-avatar-reputation,
@@ -61,8 +58,6 @@
   }
 }
 @media (prefers-color-scheme: light) {
-  .upvote-button,
-  .downvote-button,
   .avatar-reputation,
   .popup-avatar-reputation,
   .quote-tweet-avatar-reputation,
@@ -85,9 +80,9 @@
   }
 }
 
-/** Blurred post palette, declared on the rule that consumes it. The old overlay button palette
- * (`--blurred-button-*`) is gone with the `document.createElement` button it styled; the
- * replacement widget is themed inside the shadow root from the model's tokens instead. */
+/** Blurred post palette, declared on the rule that consumes it. The blurred element is the
+ * timeline cell wrapper on the logged-in app and the article itself on guest pages; both
+ * consume the same background token. */
 @media (prefers-color-scheme: dark) {
   .blurred {
     --rank-blurred-background-color: black;
@@ -104,39 +99,9 @@
   display: none !important;
   opacity: 0;
 }
-/** Upvote button */
-.upvote-button[aria-label*='Upvoted'] {
-  & > div {
-    color: var(--rank-sentiment-100) !important;
-  }
-}
-/** Upvote button hover */
-.upvote-button:hover {
-  & > div {
-    color: var(--rank-sentiment-100) !important;
-  }
-  & div:has(+ svg) {
-    background-color: rgba(0, 186, 124, 0.1);
-    color: var(--rank-sentiment-100);
-  }
-}
-/** Downvote button */
-.downvote-button[aria-label*='Downvoted'] {
-  & > div {
-    color: var(--rank-sentiment-0) !important;
-  }
-}
-/** Downvote button hover */
-.downvote-button:hover {
-  & > div {
-    color: var(--rank-sentiment-0) !important;
-  }
-  & div:has(+ svg) {
-    background-color: rgba(186, 37, 0, 0.1);
-    color: var(--rank-sentiment-0);
-  }
-}
-/** Blurred post */
+
+/** Blurred post (logged-in app): the cell wrapper carries the class, its child wrapper is the
+ * visual that gets the blur treatment. */
 .blurred {
   /** child div of .blurred */
   & > div {
@@ -148,6 +113,28 @@
     filter: blur(0.35rem);
     & div:has(> img),
     div[data-testid='videoPlayer'] {
+      filter: blur(1.15rem) grayscale(100%);
+    }
+  }
+}
+
+/**
+ * Blurred post (guest, DEV-402): the article itself is the blurred element. The article is
+ * positioned relative so the overlay island can cover it with its own absolute box, and its
+ * child divs get the same blur treatment as the app's cell wrappers. The overlay host is a
+ * custom element, not a div, so it never matches the child rule and stays sharp and clickable.
+ */
+article.blurred {
+  position: relative;
+  background-color: var(--rank-blurred-background-color);
+  & > div {
+    background-color: var(--rank-blurred-background-color);
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 75%;
+    filter: blur(0.35rem);
+    & div:has(> img),
+    & div:has(> video) {
       filter: blur(1.15rem) grayscale(100%);
     }
   }

@@ -27,13 +27,15 @@ defineEmits<{
 <template>
   <!--
     Geometry mirrors the old `.blurred > button` host rule: a control floating over the blurred
-    article, resolving against the same containing block the plain button had, because the
-    shadow host is unpositioned. No focus styles are needed here; `:focus-visible` in
+    article, resolving against the same containing block the plain button had, because the shadow
+    host is unpositioned. In the guest article mode the mount styles the host as an unresponsive
+    box over the article instead (`pointer-events: none`), so the control re-enables its own
+    pointer events to stay clickable. No focus styles are needed here; `:focus-visible` in
     `@lotusia/ui/base.css` already draws the contract's ring inside this boundary.
   -->
   <button
     type="button"
-    class="absolute left-[5%] top-[30%] w-[90%] flex items-center justify-center gap-3 rounded-xl border border-strong bg-surface px-[4%] py-[3%] text-content cursor-pointer hover:bg-surface-raised"
+    class="pointer-events-auto absolute left-[5%] top-[30%] w-[90%] flex items-center justify-center gap-3 rounded-xl border border-strong bg-surface px-[4%] py-[3%] text-content cursor-pointer hover:bg-surface-raised"
     :data-post-id="postId"
     @click="$emit('reveal')"
   >
