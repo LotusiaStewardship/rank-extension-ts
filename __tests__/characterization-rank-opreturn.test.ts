@@ -31,15 +31,13 @@ import type { Output } from 'xpi-ts/lib/bitcore'
 import { setChainAnchorGateOverride } from '@/utils/chain-anchor'
 import { RANK_OUTPUT_MIN_VALUE } from '@/utils/constants'
 
-type CraftRankOutput = (
-  args: {
-    satoshis: number
-    sentiment: string
-    platform: string
-    profileId: string
-    postId?: string
-  },
-) => Output
+type CraftRankOutput = (args: {
+  satoshis: number
+  sentiment: string
+  platform: string
+  profileId: string
+  postId?: string
+}) => Output
 
 afterEach(() => {
   setChainAnchorGateOverride(null)
@@ -173,7 +171,12 @@ describe('craftRankTx transaction shape', () => {
       (
         ranks: Array<Record<string, unknown>>,
         voteAmountXPI: string,
-      ) => Promise<[import('xpi-ts/lib/bitcore').Transaction, Array<{ txid: string; outIdx: number }>]>
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
     >(wm, 'craftRankTx')
     const [tx, spent] = await craftRankTx(
       [
@@ -207,7 +210,12 @@ describe('craftRankTx transaction shape', () => {
       (
         ranks: Array<Record<string, unknown>>,
         voteAmountXPI: string,
-      ) => Promise<[import('xpi-ts/lib/bitcore').Transaction, Array<{ txid: string; outIdx: number }>]>
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
     >(wm, 'craftRankTx')
     const [tx] = await craftRankTx(
       [{ sentiment: 'positive', platform: 'twitter', profileId: 'alice' }],
@@ -227,7 +235,12 @@ describe('craftRankTx transaction shape', () => {
       (
         ranks: Array<Record<string, unknown>>,
         voteAmountXPI: string,
-      ) => Promise<[import('xpi-ts/lib/bitcore').Transaction, Array<{ txid: string; outIdx: number }>]>
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
     >(wm, 'craftRankTx')
     const [tx] = await craftRankTx(
       [{ sentiment: 'positive', platform: 'twitter', profileId: 'alice' }],
@@ -245,7 +258,12 @@ describe('craftRankTx transaction shape', () => {
       (
         ranks: Array<Record<string, unknown>>,
         voteAmountXPI: string,
-      ) => Promise<[import('xpi-ts/lib/bitcore').Transaction, Array<{ txid: string; outIdx: number }>]>
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
     >(wm, 'craftRankTx')
     // Tip height 150: the height-140 coinbase has 10 confirmations (< 100,
     // immature, excluded); the height-40 one has 110 (mature, included).
@@ -269,7 +287,12 @@ describe('craftRankTx gate interaction', () => {
       (
         ranks: Array<Record<string, unknown>>,
         voteAmountXPI: string,
-      ) => Promise<[import('xpi-ts/lib/bitcore').Transaction, Array<{ txid: string; outIdx: number }>]>
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
     >(wm, 'craftRankTx')
     const [tx] = await craftRankTx(
       [{ sentiment: 'positive', platform: 'twitter', profileId: 'alice' }],

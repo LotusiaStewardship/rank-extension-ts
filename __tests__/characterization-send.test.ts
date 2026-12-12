@@ -33,8 +33,14 @@ import { setChainAnchorGateOverride } from '@/utils/chain-anchor'
 import { WALLET_MAX_TX_SIZE } from '@/utils/constants'
 
 type SendTx = import('xpi-ts/lib/bitcore').Transaction
-type SendHelper = (outAddress: string, outValue: number) => Promise<[SendTx, Array<{ txid: string; outIdx: number }>]>
-type ShapeHelper = (outAddress: string, outValue: number) => [SendTx, Array<{ txid: string; outIdx: number }>]
+type SendHelper = (
+  outAddress: string,
+  outValue: number,
+) => Promise<[SendTx, Array<{ txid: string; outIdx: number }>]>
+type ShapeHelper = (
+  outAddress: string,
+  outValue: number,
+) => [SendTx, Array<{ txid: string; outIdx: number }>]
 
 afterEach(() => {
   setChainAnchorGateOverride(null)

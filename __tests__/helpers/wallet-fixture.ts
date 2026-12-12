@@ -76,7 +76,10 @@ export function managerWithUtxos(specs: UtxoSpec[]): {
     tipHeight: 150,
     tipHash: '',
   }
-  return { wm, recipient: WalletBuilder.buildWalletState(RECIPIENT_MNEMONIC).address }
+  return {
+    wm,
+    recipient: WalletBuilder.buildWalletState(RECIPIENT_MNEMONIC).address,
+  }
 }
 
 /** Typed bracket access to a private arrow-field helper on a manager. */

@@ -4,6 +4,10 @@
   "private": true,
   "version": "1.4.0-beta",
   "type": "module",
+  "engines": {
+    "node": ">=24.0.0 <25.0.0",
+    "npm": ">=11.0.0"
+  },
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox",
@@ -16,7 +20,7 @@
     "test:watch": "vitest",
     "typecheck": "node scripts/typecheck.mjs",
     "verify": "npm run typecheck && npm run test && npm run build && npm run build:firefox",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare && node scripts/install-hooks.mjs"
   },
   "dependencies": {
     "@lotusia/theme": "0.12.2",
