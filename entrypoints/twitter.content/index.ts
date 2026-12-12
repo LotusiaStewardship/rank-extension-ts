@@ -604,6 +604,11 @@ export default defineContentScript({
           anchor: row,
           append: 'last',
           isolateEvents: true,
+          // Closed root: WXT's default is open, which would let page
+          // scripts reach the vote buttons and drive casts synthetically.
+          // WXT's own lifecycle uses held references, so closed mode is
+          // transparent to everything above this line.
+          mode: 'closed',
           onMount(uiContainer, shadow, shadowHost) {
             // the sanctioned portal destination inside this boundary; no subset component needs
             // a portal yet, but the target exists per mount so the destination is defined
@@ -1195,6 +1200,9 @@ export default defineContentScript({
         anchor: element,
         append: 'last',
         isolateEvents: true,
+        // Closed root, same reason as the vote controls island: the page
+        // gets the host element, never the shadow root.
+        mode: 'closed',
         onMount(uiContainer, shadow, shadowHost) {
           // the sanctioned portal destination inside this boundary; no subset component needs
           // a portal yet, but the target exists per mount so the destination is defined
