@@ -4,25 +4,44 @@
 
 ## Responsibility
 
-Curation is the on-page X surface: it reads the timeline DOM through the
+Curation is the on-page X surface: it reads the page DOM through the
 Selector table, extracts identities through the Parser table, renders
-the RANK presentation (vote buttons, rank badges, the blurred overlay),
-and forwards vote intents to Wallet through the background runtime. It
-never touches key material and never signs.
+the RANK presentation (the Endorse/Flag vote controls, avatar
+reputation badges, the blurred overlay), and forwards vote intents to
+Wallet through the background runtime. It never touches key material
+and never signs. The surface is built on vanilla DOM only: plain
+`querySelector` strings and element parsers, with Vue islands mounted
+in shadow roots; there is no jQuery in the content script or its
+bundle.
 
 ## Owns
 
-- **Selectors and parsers (`entrypoints/twitter.content/`):** the
-  Selector table for today's X DOM and the Parser table that turns
-  elements into profile and post ids, pinned on saved fixtures in
-  `__tests__/characterization-parser.test.ts`.
-- **Vote buttons and presentation:** the mutation of X's action rows,
-  the upvote/downvote affordances (renamed Endorse/Flag in the rebuild),
-  rank badges, and the `BlurredPostOverlay` shadow surface consuming
-  `@lotusia/ui`.
+- **Selectors and parsers (`entrypoints/twitter.content/dom.ts`):** the
+  Selector and Parser tables as complete `querySelector` strings and
+  element functions, pinned on saved fixtures in
+  `__tests__/characterization-dom.test.ts`. Two DOM families live side
+  by side: the logged-in application DOM (React root, `data-testid`
+  attributes) under `Selector.Twitter.Container` and
+  `Selector.Twitter.Article`, and the server-rendered logged-out guest
+  DOM (plain `article` elements, status link, plain profile link,
+  `div.x-avatar`) isolated under `Selector.Twitter.Guest`.
+- **The attach and sweep contract:** the script waits bounded for
+  either the logged-in root or a guest post article, branches on which
+  appeared, and sweeps every post already in the document BEFORE the
+  mutation observer attaches, so server-rendered guest articles are
+  processed without waiting for a mutation.
+- **Vote controls and presentation:** one Vue island per post action
+  row composing `LVoteControl` from `@lotusia/ui` (overlay-legal in the
+  ui package's manifest), speaking the public Endorse/Flag vocabulary,
+  and the `BlurredPostOverlay` shadow surface, plus the host-page
+  effects stylesheet (hide, blur, avatar reputation badges) injected
+  into `document.head`. Guest pages get ranking fetch, hide, blur, and
+  reveal; badges and vote islands are logged-in only.
 - **Post and profile metadata caches:** `PostMeta` and `ProfileMeta`
   (has voted, sats, txids) persisted per script payload in
   `chrome.storage.local`, served from the background instance store.
+  The persisted per-post vote metadata is the voted-state cache that a
+  remounted vote island restores from.
 - **Shadow styling:** `shadow.css` importing `@lotusia/theme` and
   `@lotusia/ui/base.css` inside the shadow boundary; Tailwind with
   explicit source allowlists (`source(none)` plus `@source`).
@@ -44,6 +63,12 @@ never touches key material and never signs.
 5. **A parser change is a fixture change.** The saved DOM fixtures are
    the record of the X shapes this surface supports; a parser edit that
    changes a pinned result is a reviewed compatibility event.
+6. **Public vocabulary in rendered copy.** The vote controls speak
+   Endorse and Flag; Upvote and Downvote never appear in UI copy.
+7. **Host-page effects are `--rank-` namespaced.** The host stylesheet
+   declares every custom property on the extension-owned rules that
+   consume it and carries no reset, so the host page can neither win
+   nor lose unpredictably against it.
 
 ## Contracts
 
@@ -53,17 +78,29 @@ never touches key material and never signs.
   submission, post/profile meta persistence.
 - **Protocol:** cached rankings and auth'd API results arrive through
   the background runtime.
-- **`@lotusia/theme`, `@lotusia/ui` (pinned):** tokens and the overlay
-  primitives.
+- **`@lotusia/theme`, `@lotusia/ui` (pinned):** tokens, the overlay
+  primitives, and the overlay-legal vote control.
 
 ### Exposes (downstream)
 
-- **The X page:** the mutated timeline. The page never learns anything
-  about keys or storage; only rendered rank state and vote affordances
-  enter its DOM.
+- **The X page:** the mutated timeline on both logged-in and guest
+  pages. The page never learns anything about keys or storage; only
+  rendered rank state and vote affordances enter its DOM.
+
+## Deliberate gaps (v2 rebuild)
+
+- **Guest badges and votes are deferred,** as DEV-402 scoped them:
+  guest pages get ranking fetch, hide, blur, and reveal; badges and
+  vote islands remain logged-in only pending live-DOM verification.
+- **v1 niceties not carried into the rebuild,** outside the DEV-558
+  parity checklist, pending a follow-up decision: the Grok button
+  cleanup, notification and direct-message avatar processing, and
+  profile popup and profile-stats handling.
+- **Per-post vote count display is not carried:** the design model's
+  vote control has no count presentation.
 
 ## Open questions
 
-The X logged-out (guest) DOM support is W3's scope (closes DEV-402 on a
-passing guest pass); today's selectors assume the logged-in shapes the
-fixtures pin.
+Both live passes remain the real observation and are the Steward's:
+the logged-in pass against the DEV-558 parity checklist, and the
+logged-out guest pass, which is what closes DEV-402.
