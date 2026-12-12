@@ -337,10 +337,13 @@ class WalletManager {
     // this trigger can never fire. It estimates a tx spending the whole
     // balance, but buildSendTxShape pops inputs until that estimate is
     // BELOW WALLET_MAX_TX_SIZE, and this getter only fires on >=, so the
-    // answer is always false. Deciding the real policy (what cache size
-    // or shape means "needs consolidation") belongs with the wave that
-    // rebuilds the popup and messaging surface; until then, defrag runs
-    // only when the user asks for it.
+    // answer is always false. DEV-559 decision (W4, popup rebuild): the
+    // real policy stays undecided on purpose. Consolidation is a
+    // user-invoked action (the Settings page's "Consolidate wallet"
+    // affordance drives `popup:defragWallet`); no automatic trigger is
+    // wired, and this getter is retained only as the documented surface
+    // for a future wave that decides when a wallet SHOULD be told it
+    // needs consolidation.
     if (this.balance.total === '0') {
       return false
     }

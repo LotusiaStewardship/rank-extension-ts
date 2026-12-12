@@ -16,9 +16,6 @@ import { LCard } from '@lotusia/ui'
       <!-- Mining Lotus Card -->
       <LCard as="a" href="https://burnlotus.org" target="_blank" rel="noopener noreferrer" interactive padding="sm"
         class="text-center flex-1 h-full w-full">
-        <div class="text-3xl font-bold text-primary-text mb-2">
-          ⛏️
-        </div>
         <h3 class="text-lg font-semibold text-content mb-2">
           Mine Lotus
         </h3>
@@ -30,9 +27,6 @@ import { LCard } from '@lotusia/ui'
       <!-- Telegram Group Card -->
       <LCard as="a" href="https://t.me/LotusiaDiscourse" target="_blank" rel="noopener noreferrer" interactive
         padding="sm" class="text-center flex-1 h-full w-full">
-        <div class="text-3xl font-bold text-primary-text mb-2">
-          💬
-        </div>
         <h3 class="text-lg font-semibold text-content mb-2">
           Join Community
         </h3>

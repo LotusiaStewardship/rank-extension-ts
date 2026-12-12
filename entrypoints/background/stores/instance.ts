@@ -141,9 +141,6 @@ class InstanceStore {
         const storeKey = item.key.split(':').pop() as keyof ExtensionInstance
         instance[storeKey] = item.value
       }
-      //return Object.fromEntries(
-      //  entries.map(({ key, value }) => [key.split(':').pop(), value]),
-      //) as ExtensionInstance
     } catch (e) {
       console.error(`getInstance:`, e)
     }

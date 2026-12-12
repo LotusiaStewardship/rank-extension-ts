@@ -10,10 +10,6 @@ const props = defineProps<{
 }>()
 
 /**
- * Constants
- */
-
-/**
  * Reactive state
  */
 const showCopiedIndicator = shallowRef(false)
@@ -23,9 +19,7 @@ const showCopiedIndicator = shallowRef(false)
  */
 async function copyAddressToClipboard() {
   try {
-    // most important part
     await navigator.clipboard.writeText(props.address)
-    // fancy visual feedback
     showCopiedIndicator.value = true
 
     // Hide the indicator after 2 seconds
@@ -36,9 +30,6 @@ async function copyAddressToClipboard() {
     console.error('Failed to copy address to clipboard:', error)
   }
 }
-/**
- * Vue lifecycle hooks
- */
 </script>
 <template>
   <div class="py-2 px-6">
@@ -67,8 +58,7 @@ async function copyAddressToClipboard() {
           :background-options="options.backgroundOptions" />
         <!-- Copy success indicator -->
         <div v-if="showCopiedIndicator" class="copy-indicator absolute inset-0 flex items-center justify-center">
-          <span class="text-sm text-success font-medium">✓
-            Address copied!</span>
+          <span class="text-sm text-success font-medium">Address copied</span>
         </div>
       </div>
 
@@ -76,16 +66,6 @@ async function copyAddressToClipboard() {
   </div>
 </template>
 <style lang="css" scoped>
-#qr-code-wrapper:hover {
-  cursor: pointer;
-  left: 50%;
-}
-
-.text-md {
-  font-size: 1rem;
-  line-height: 1.45rem;
-}
-
 .copy-indicator {
   position: absolute;
   top: 50%;
