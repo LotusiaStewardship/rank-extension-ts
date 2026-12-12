@@ -3,8 +3,8 @@
  * Github: https://github.com/LotusiaStewardship
  * License: MIT
  */
-import { Parser } from '@/utils/parser'
-import { Selector } from '@/utils/selector'
+import { Parser } from './parser'
+import { Selector } from './selector'
 import {
   PostMeta,
   ProfileMeta,
