@@ -23,7 +23,22 @@ export default defineConfig({
       '*://rank.lotusia.org/api/v1/*',
       '*://chronik.lotusia.org/*',
     ],
-    permissions: ['storage'],
+    permissions: ['storage', 'notifications'],
+    // Dashboard-extension protocol (ADR-0011): these origins may open the
+    // authenticated chrome.runtime channel to this extension. Presence
+    // discovery (hello / hello-ack) rides postMessage through the
+    // dashboard-origin content script instead; connect-acks and heartbeats
+    // only ever leave through the authenticated channel below.
+    externally_connectable: {
+      matches: [
+        // The production dashboard origin.
+        'https://web.lotusia.org/*',
+        // DEV-ONLY: the local dashboard dev server, allowed for the live
+        // handshake test. Not cleared for a published build; remove this
+        // entry before release.
+        'http://localhost:3000/*',
+      ],
+    },
   },
   vite: () => ({
     build: {

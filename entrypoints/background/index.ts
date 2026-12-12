@@ -11,6 +11,7 @@ import {
   instanceMessaging,
   walletMessaging,
 } from '@/entrypoints/background/messaging'
+import { registerDashboardProtocol } from '@/entrypoints/background/modules/dashboard'
 import assert from 'assert'
 
 export default defineBackground({
@@ -19,6 +20,13 @@ export default defineBackground({
   main: () => {
     /** Instantiated `WalletManager` used during background service-worker runtime */
     const walletManager = new WalletManager()
+    /**
+     * Register the dashboard-extension protocol (ADR-0011): presence
+     * discovery on the dashboard origin plus the authenticated connect /
+     * heartbeat / state driver. It validates origins itself and never
+     * sees wallet state.
+     */
+    registerDashboardProtocol()
     /**
      *
      *  Register Event Handlers
