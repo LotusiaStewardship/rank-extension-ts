@@ -13,9 +13,13 @@ filename check on staged files).
 
 ## Toolchain
 
-Node 24 (`.nvmrc`) and npm 11. The `engines` field in `package.json`
-records the same floor; `npm ci` installs exactly from
-`package-lock.json`, and CI builds from the same lockfile.
+Node 24 (`.nvmrc`, mirrored by `mise.toml`) and npm 11. The `engines`
+field in `package.json` records the same floor; `npm ci` installs
+exactly from `package-lock.json`, and CI builds from the same lockfile.
+
+Optional: the `justfile` recipes wrap the npm scripts one for one (`just
+verify`, `just build-firefox`, and so on); package.json stays the single
+source of truth.
 
 ## Branches
 
