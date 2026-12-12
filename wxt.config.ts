@@ -23,7 +23,7 @@ export default defineConfig({
       '*://rank.lotusia.org/api/v1/*',
       '*://chronik.lotusia.org/*',
     ],
-    permissions: ['storage', 'notifications'],
+    permissions: ['storage'],
     // Dashboard-extension protocol (ADR-0011): these origins may open the
     // authenticated chrome.runtime channel to this extension. Presence
     // discovery (hello / hello-ack) rides postMessage through the
