@@ -1,0 +1,17 @@
+Lotusia RANK Extension (rank-extension-ts)
+Copyright 2024-2026 The Lotusia Stewardship
+
+This product includes software developed by The Lotusia Stewardship
+(https://lotusia.org).
+
+Licence status: the repository is being relicensed under the Functional
+Source License, Version 1.1, ALv2 Future License (FSL-1.1-ALv2), as
+recorded in docs/adr/0004-fsl-licence.md. The committed LICENSE file
+carries the previous licence until that change lands; where the two
+disagree, LICENSE governs the code it ships with. On and after the
+change, this product is licensed under FSL-1.1-ALv2: see LICENSE for the
+full terms, including the non-competing use restriction and the
+second-anniversary conversion to Apache License, Version 2.0.
+
+Brand assets, logos, and trademarks (LOTUSIA, RANK, and the lotus
+device) are excluded from the licence. See TRADEMARKS.md.

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Tracked pre-commit gate (RB006): refuse to stage files that are
+# secret-shaped by name. This cannot catch secrets inside files; it only
+# stops the obvious accident before it leaves the machine.
+set -eu
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+for f in $staged; do
+  case "$f" in
+    .env|.env.*|*.pem|*.key|id_rsa*|id_ed25519*|*.p12|*.pfx)
+      printf 'pre-commit: refusing to commit secret-shaped file: %s\n' "$f" >&2
+      exit 1
+      ;;
+  esac
+done

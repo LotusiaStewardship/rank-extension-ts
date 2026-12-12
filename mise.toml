@@ -1,0 +1,4 @@
+# Toolchain pin, mirroring .nvmrc (node 24). package.json `engines` records
+# the same floor; npm itself rides the node install.
+[tools]
+node = "24"
