@@ -42,6 +42,11 @@ import {
   PublicKeyHashInput,
 } from 'xpi-ts/lib/bitcore'
 import { walletStore } from '@/entrypoints/background/stores'
+import {
+  networkChainAnchor,
+  networkForkId,
+} from '@/utils/chain-anchor'
+import { firstWalletReceiveIndex } from '@/utils/marker'
 const { saveChainState, saveMutableWalletState, loadWalletState } = walletStore
 /**
  * Local types
@@ -300,7 +305,7 @@ class WalletManager {
       return false
     }
     // craft a transaction with the full balance to see if it's too big
-    const [tx] = this.craftSendTx(
+    const [tx] = this.buildSendTxShape(
       this.wallet.address,
       Number(this.balance.total),
     )
@@ -392,6 +397,10 @@ class WalletManager {
     }
     // initialize Chronik API, scriptEndpoint, and WebSocket
     this.chronik = new ChronikClient(WALLET_CHRONIK_URL)
+    // The chain-anchor gate (utils/chain-anchor) consults this client for
+    // the tip and the last 11 block timestamps, so its median-time-past
+    // signal follows the same backend the extension broadcasts through.
+    setChainAnchorTipProvider(this.chronik)
     this.scriptEndpoint = this.chronik.script('p2pkh', this.scriptPayload)
     this.ws = this.chronik.ws({
       autoReconnect: true,
@@ -551,7 +560,7 @@ class WalletManager {
   ): Promise<string> => {
     const { ranks, voteAmountXPI } = data as RankTransactionParams
     // craft and send RANK tx
-    const [tx, spentInputs] = this.craftRankTx(ranks, voteAmountXPI)
+    const [tx, spentInputs] = await this.craftRankTx(ranks, voteAmountXPI)
     // send tx
     const txid = await this.broadcastTx(tx.toBuffer())
     // remove the spent inputs from the wallet's UTXO cache
@@ -569,7 +578,7 @@ class WalletManager {
   ): Promise<string> => {
     const { outAddress, outValue } = data as SendTransactionParams
     // craft and send the give tx
-    const [tx, spentInputs] = this.craftSendTx(outAddress, outValue)
+    const [tx, spentInputs] = await this.craftSendTx(outAddress, outValue)
     console.log('crafted spend tx', tx.toJSON())
     // send tx
     const txid = await this.broadcastTx(tx.toBuffer())
@@ -598,30 +607,33 @@ class WalletManager {
   private handleWsAddedToMempool: EventProcessor = async (data: EventData) => {
     const txid = data as string
     const tx = await this.chronik.tx(txid)
-    for (let i = 0; i < tx.outputs.length; i++) {
-      const outpoint = `${txid}_${i}`
-      if (!this.wallet.utxos.has(outpoint)) {
-        const output = tx.outputs[i]
-        if (this.scriptHex == output.outputScript) {
-          console.log(
-            `AddedToMempool: received ${toXPI(output.value)} Lotus, saving utxo to cache`,
-          )
-          // calculate total balance with new output
-          const balance = BigInt(this.balance.total)
-          const value = BigInt(output.value)
-          // add new data to wallet state
-          this.balance.total = (balance + value).toString()
-          // height is -1 for mempool utxos
-          this.wallet.utxos.set(outpoint, {
-            value: output.value,
-            height: -1,
-            isCoinbase: tx.isCoinbase,
-          })
-          // save mutable wallet state to localStorage and return
-          return await saveMutableWalletState(this.mutableWalletState)
-        }
-      }
-    }
+    // Marker-excluding scan (pure util, unit tested in __tests__/marker.test.ts):
+    // the ADR 004 split marker (value -2, always the last output) is never
+    // a payment to this wallet; already-cached outpoints are skipped; the
+    // first wallet output wins.
+    const receiveIdx = firstWalletReceiveIndex(tx, this.scriptHex, i =>
+      this.wallet.utxos.has(`${txid}_${i}`),
+    )
+    if (receiveIdx === null) return
+    const outpoint = `${txid}_${receiveIdx}`
+    // `receiveIdx` is a valid index into `tx.outputs` returned by the scan
+    const output = tx.outputs[receiveIdx]!
+    console.log(
+      `AddedToMempool: received ${toXPI(output.value)} Lotus, saving utxo to cache`,
+    )
+    // calculate total balance with new output
+    const balance = BigInt(this.balance.total)
+    const value = BigInt(output.value)
+    // add new data to wallet state
+    this.balance.total = (balance + value).toString()
+    // height is -1 for mempool utxos
+    this.wallet.utxos.set(outpoint, {
+      value: output.value,
+      height: -1,
+      isCoinbase: tx.isCoinbase,
+    })
+    // save mutable wallet state to localStorage and return
+    return await saveMutableWalletState(this.mutableWalletState)
   }
   /**
    * Handles when a transaction is removed from the mempool
@@ -931,10 +943,10 @@ class WalletManager {
    * @param param0 The parameters for the RANK transaction
    * @returns {Transaction} The crafted RANK transaction
    */
-  private craftRankTx = (
+  private craftRankTx = async (
     ranks: RankOutput[],
     voteAmountXPI: string,
-  ): [Transaction, OutPoint[]] => {
+  ): Promise<[Transaction, OutPoint[]]> => {
     const tx = new Transaction()
     // track the inputs used in the tx
     const spentInputs: OutPoint[] = []
@@ -987,6 +999,27 @@ class WalletManager {
     }
 
     // Finalize tx
+    // ADR 004 rule 1: the split marker is the last output of every
+    // send-shaped transaction, rank votes included. A marker transaction
+    // is valid on both sides of the activation boundary, and the SDK
+    // slots the change output in before it and excludes the -2 from its
+    // value sums.
+    tx.addSplitMarker()
+    // Rule 2 of the split adoption: while the chain-anchor rule is
+    // active for the network (the gate in utils/chain-anchor: the node's
+    // median time past, computed from chronik, has reached the
+    // split-marker instant), every signature commits to the chain anchor;
+    // before that the signatures stay unanchored.
+    const rankChainAnchor = await networkChainAnchor()
+    if (rankChainAnchor) {
+      tx.chainAnchor(rankChainAnchor)
+    }
+    // The replay-protection fork id rides its own (earlier) instant: pin
+    // the fork id the signatures commit to while that rule is active.
+    const rankForkId = await networkForkId()
+    if (rankForkId !== null) {
+      tx.forkId = rankForkId as Transaction['forkId']
+    }
     tx.sign(this.wallet.signingKey)
     const verified = tx.verify()
     switch (typeof verified) {
@@ -999,12 +1032,16 @@ class WalletManager {
     }
   }
   /**
-   * Crafts a send transaction with the given parameters
+   * Builds the unsigned send transaction shape (inputs, payout output,
+   * split marker) without resolving the gates or signing. Used directly
+   * for size estimation by `needsUtxoConsolidation` (a sync getter the
+   * popup RPC answers synchronously) and by {@link craftSendTx} for the
+   * real send.
    * @param outAddress The address to send the transaction to
    * @param outValue The value to send in the transaction
-   * @returns {Transaction} The crafted send transaction
+   * @returns The unsigned transaction and the inputs it spends
    */
-  private craftSendTx = (
+  private buildSendTxShape = (
     outAddress: string | Address,
     outValue: number,
   ): [Transaction, OutPoint[]] => {
@@ -1056,6 +1093,44 @@ class WalletManager {
         script: WalletBuilder.scriptFromAddress(outAddress),
       }),
     )
+    // ADR 004 rule 1: the split marker is the last output of every send.
+    // A marker transaction is valid on both sides of the activation
+    // boundary, and the actual fee is computed by the SDK at
+    // serialization, where the change output absorbs the marker's 34
+    // bytes (the -2 value is excluded from the value sums).
+    tx.addSplitMarker()
+    return [tx, spentInputs]
+  }
+
+  /**
+   * Crafts a send transaction with the given parameters: the unsigned
+   * shape from {@link buildSendTxShape}, then the chain-anchor and fork-id
+   * gates resolved against the node's median time past (utils/chain-anchor)
+   * before signing.
+   * @param outAddress The address to send the transaction to
+   * @param outValue The value to send in the transaction
+   * @returns {Transaction} The crafted send transaction
+   */
+  private craftSendTx = async (
+    outAddress: string | Address,
+    outValue: number,
+  ): Promise<[Transaction, OutPoint[]]> => {
+    const [tx, spentInputs] = this.buildSendTxShape(outAddress, outValue)
+    // Rule 2 of the split adoption: while the chain-anchor rule is
+    // active for the network (the gate in utils/chain-anchor: the node's
+    // median time past, computed from chronik, has reached the
+    // split-marker instant), every signature commits to the chain anchor;
+    // before that the signatures stay unanchored.
+    const sendChainAnchor = await networkChainAnchor()
+    if (sendChainAnchor) {
+      tx.chainAnchor(sendChainAnchor)
+    }
+    // The replay-protection fork id rides its own (earlier) instant: pin
+    // the fork id the signatures commit to while that rule is active.
+    const sendForkId = await networkForkId()
+    if (sendForkId !== null) {
+      tx.forkId = sendForkId as Transaction['forkId']
+    }
     tx.sign(this.wallet.signingKey)
     const verified = tx.verify()
     switch (typeof verified) {
@@ -1145,6 +1220,9 @@ class WalletManager {
       }
       // Add a dummy output to estimate size
       tx.to(outAddress, Number(totalValue))
+      // A dummy split marker rides the estimate too, so the fee covers
+      // the 34 bytes it adds (ADR 004 rule 1).
+      tx.addSplitMarker()
       const estimatedSize = tx.estimatedSize
       const fee = BigInt(estimatedSize * 2)
       // Remove dummy output and add real output with fee subtracted
@@ -1155,6 +1233,23 @@ class WalletManager {
         continue
       }
       tx.to(outAddress, Number(outputValue))
+      // ADR 004 rule 1: the split marker is the last output of every
+      // send; its value (-2) is excluded from the SDK's value sums.
+      tx.addSplitMarker()
+      // Rule 2 of the split adoption: while the chain-anchor rule is
+      // active for the network (the gate in utils/chain-anchor), every
+      // signature commits to the chain anchor; before that the
+      // signatures stay unanchored.
+      const consolidateChainAnchor = await networkChainAnchor()
+      if (consolidateChainAnchor) {
+        tx.chainAnchor(consolidateChainAnchor)
+      }
+      // ADR 003 rides the same gate (same instants): pin the fork id the
+      // signatures commit to while the rules are active for the network.
+      const consolidateForkId = await networkForkId()
+      if (consolidateForkId !== null) {
+        tx.forkId = consolidateForkId as Transaction['forkId']
+      }
       tx.sign(this.wallet.signingKey)
       const verified = tx.verify()
       if (verified !== true) {
