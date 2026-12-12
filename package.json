@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "node scripts/typecheck.mjs",
+    "verify": "npm run typecheck && npm run test && npm run build && npm run build:firefox",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
     "@wxt-dev/module-vue": "1.0.3",
     "chronik-client": "0.19.0",
     "jquery": "3.7.1",
+    "jsdom": "31.2.0",
     "prettier": "3.5.3",
     "qrcode-vue3": "1.7.1",
     "tailwindcss": "4.3.5",
