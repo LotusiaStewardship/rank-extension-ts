@@ -22,11 +22,11 @@
  *
  * `source(none)` turns off Tailwind's automatic source detection, which otherwise scans every
  * file Git does not ignore and would add a rule for a utility-named word in prose or a script.
- * The `@source` below is the allowlist, and this boundary hosts only the widget, so this
- * directory is the whole of it: `BlurredPostOverlay.vue` authors the widget's classes, and
- * `index.ts` sets classes only on host DOM that `host-effects.css` styles. The `LBadge` subset
- * comes from the ui package's own `@source "./"` registration on `dist/base.css`, which still
- * applies under `source(none)`.
+ * The `@source` below is the allowlist, and this boundary hosts only this entrypoint's islands,
+ * so this directory is the whole of it: `BlurredPostOverlay.vue` and `VoteControls.vue` author
+ * the islands' classes, and `index.ts` sets classes only on host DOM that `host-effects.css`
+ * styles. The component subset comes from the ui package's own `@source "./"` registration on
+ * `dist/base.css`, which still applies under `source(none)`.
  */
 @import "tailwindcss" source(none);
 @source "./";
