@@ -1,37 +1,76 @@
-# wallet context contract
+# Wallet context contract
 
-Last updated: 2026-12-15
+**Last updated:** 2026-12-12
 
 ## Responsibility
 
-Owns the Lotus wallet inside the background service worker: seed phrase and key derivation, UTXO tracking against Chronik, transaction crafting and signing, and broadcast for sends, UTXO consolidation, and RANK votes. It also resolves the chain-anchor and fork-id protocol gates that decide which signature fields a transaction carries.
+Wallet is the custody boundary: it derives keys from the seed phrase,
+tracks the UTXO set and balances, and crafts and signs every
+transaction (sends, paid votes, consolidations). Nothing outside Wallet
+sees key material or signs anything.
 
 ## Owns
 
-- `entrypoints/background/modules/wallet.ts`: `WalletTools`, `WalletBuilder`, and the `WalletManager` singleton.
-- `entrypoints/background/stores/wallet.ts`: `walletStore` and wallet storage types (`WalletState`, `ChainState`, `MutableWalletState`, `UIWalletState`, `WalletBalance`).
-- `entrypoints/background/messaging/wallet.ts`: the typed `WalletMessaging` contract.
-- `utils/chain-anchor.ts`: median-time-past gate, offline fallback, network activation checks, and chain-anchor and fork-id resolution.
-- `utils/marker.ts`: split-marker detection and the first-wallet-output scan used by the mempool handler.
+- **Key derivation (`WalletBuilder`):** BIP39 mnemonic validation, the
+  hardcoded BIP44 path `m/44'/10605'/0'/0/0`, the signing key, the
+  p2pkh script. Golden vectors pinned in
+  `__tests__/characterization-bip44.test.ts`.
+- **UTXO state:** the cache keyed `${txid}_${index}`, balance
+  (total and spendable, coinbase maturity at 100 confirmations),
+  reconciliation against chronik, and the split-marker exclusion rules
+  (`utils/marker.ts`, pinned in `__tests__/marker.test.ts`).
+- **Transaction crafting:** send shape and fee/change semantics,
+  paid-vote transactions (first output carries
+  `RANK_OUTPUT_MIN_VALUE`), and consolidation chunking. All pinned in
+  `__tests__/characterization-send.test.ts`,
+  `__tests__/characterization-rank-opreturn.test.ts`, and
+  `__tests__/characterization-consolidation.test.ts`.
+- **Signing gates (`utils/chain-anchor.ts`):** the chain anchor and
+  fork id resolved against the node's median-time-past, with the
+  wall-clock offline fallback and the regtest/test override hooks
+  (pinned in `__tests__/chain-anchor.test.ts`).
+- **Persistence:** wallet state in `chrome.storage.local` via the
+  background stores (key storage parity, ADR-0003).
 
 ## Invariants
 
-- Key material (`seedPhrase`, `xPrivkey`, `signingKey`) stays in extension local storage and inside `WalletManager`; `UIWalletState` omits it. The popup gets `seedPhrase` or `signingKey` only through explicit `popup:loadSeedPhrase` or `popup:loadSigningKey` messages.
-- `WalletBuilder.buildWalletState` derives the signing key on BIP44 path 44'/10605'/0'/0/0 and stores the address as XAddress, the script payload as 20-byte hex, and the script as hex.
-- Coinbase UTXOs are spendable only at `tipHeight - height >= 100`; non-coinbase UTXOs are spendable immediately.
-- Every send-shaped transaction (send, vote, consolidation) ends with the split marker. Its -2 satoshi marker output is never credited to the wallet or cached as a UTXO.
-- Transaction signatures commit the chain anchor only when the network gate is active, and pin `CHAIN_FORK_ID` only when the fork-id gate is active. The primary signal is MTP over the last 11 blocks from Chronik; when Chronik is unreachable the fallback uses wall clock plus a 2-hour margin, and an uncertain answer fails loud (the node rejects the send) rather than losing funds.
-- Sends use a 2 satoshi per byte fee rate, `WALLET_MAX_TX_SIZE` 100,000 bytes, and at most `WALLET_MAX_TX_INPUTS` 600 inputs per consolidation transaction.
-- The wallet connects to mainnet Chronik at `WALLET_CHRONIK_URL` and reconciles its UTXO cache on startup, on reconnect, and every 5 seconds when the queue is idle.
+1. **Keys never leave Wallet.** The seed phrase, xprv, and WIF are used
+   inside the background runtime only; Curation and Protocol receive
+   signed results, never material.
+2. **One address in v1.** Derivation is fixed at address index 0; a
+   future multi-address wallet is a reviewed change to the pinned
+   vectors, not a cleanup.
+3. **The split marker closes every send-shaped transaction.** Its -2
+   value is never a payment and never enters a balance.
+4. **Amounts crossing the boundary are decimal satoshi strings**, parsed
+   with `BigInt`. Inside crafting, numbers are used only where the SDK
+   requires them.
+5. **Storage stays at v1 parity for v2.0** (ADR-0003); hardening is
+   DEV-561, out of scope here.
+6. **Characterization first.** A pinned vector that changes under a
+   wallet PR means the protocol or custody behavior changed; that is a
+   reviewed decision, never a test update to make a build pass.
 
 ## Contracts
 
-Exposes to the popup through `walletMessaging`: `popup:loadSigningKey`, `popup:loadSeedPhrase`, `popup:loadWalletState`, `popup:initializeWallet`, `popup:needsUtxoConsolidation`, `popup:defragWallet`, and `popup:sendLotus`. Exposes to the content script: `content-script:getScriptPayload` and `content-script:submitRankVote`. The background composition root validates the sender ID against `browser.runtime.id` before handling.
+### Requires (upstream)
 
-Reads wallet settings and values supplied by callers. It depends on `chronik-client` and `xpi-ts` for chain access and transaction primitives, and exposes storage items (`balance`, `scriptPayload`, `tipHeight`, `tipHash`) through `walletStore` for UI and content-script watchers.
+- **`xpi-ts` (pinned release):** `Mnemonic`, `HDPrivateKey`, `Transaction`
+  (split marker, chain anchor, fork id), lokad RANK codec, chain
+  constants. Never re-implemented here.
+- **chronik:** tips, blocks, UTXO queries, broadcast, websocket events.
+
+### Exposes (downstream)
+
+- **To Curation:** wallet state for display (address, script, balances,
+  tip), and vote/send/defrag intents accepted from the background
+  messaging surface.
+- **To Protocol:** nothing that identifies keys; instance registration
+  reads only the mined instance identity.
 
 ## Open questions
 
-- The consolidation threshold uses `RANK_OUTPUT_MIN_VALUE` (100 XPI) but its leading comment still cites an obsolete 0.01 XPI example.
-- The extension calls the default mainnet network; testnet and regtest gates are reachable only through the test override hook.
-- `WalletManager` is constructed at background startup and opens the popup when no wallet state exists; the initialization failure path is not surfaced as a popup message.
+None active. The known sharp edges are recorded as pinned
+characterization values (silent profileId lowercasing, variable-length
+twitter postId vs the SDK decoder, consolidation trigger never firing)
+and return with the W2 wallet rebuild.

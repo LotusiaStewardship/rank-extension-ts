@@ -1,6 +1,13 @@
+# Normalize line endings: everything text is LF, on every machine.
 * text=auto eol=lf
+
+# Binary assets are never diffed or normalized.
 *.png binary
 *.jpg binary
-*.woff2 binary
-*.lock linguist-generated=true
-package-lock.json linguist-generated=true
+*.ico binary
+
+# The lockfile is generated; review its metadata, not its bytes.
+package-lock.json linguist-generated=true -diff
+
+# SVG is text and stays LF.
+*.svg text eol=lf

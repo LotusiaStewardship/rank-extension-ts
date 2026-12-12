@@ -1,2 +1,4 @@
 # Default owner for everything in this repository.
+# The extension holds key material: any path can move funds or leak a
+# seed phrase, so there are no low-stakes paths to delegate.
 * @maff1989

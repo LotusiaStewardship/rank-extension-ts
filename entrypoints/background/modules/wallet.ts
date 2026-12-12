@@ -46,8 +46,26 @@ import { walletStore } from '@/entrypoints/background/stores'
 import {
   networkChainAnchor,
   networkForkId,
+  setChainAnchorTipProvider,
 } from '@/utils/chain-anchor'
 import { firstWalletReceiveIndex } from '@/utils/marker'
+// Explicit imports of the utils-layer names this module uses. WXT also
+// auto-imports them (the identifiers were previously unimported); naming
+// them here keeps the module importable outside WXT's generated import
+// map, which plain-node vitest has no access to (DEV-556).
+import {
+  RANK_OUTPUT_MIN_VALUE,
+  WALLET_BIP44_COINTYPE,
+  WALLET_BIP44_PURPOSE,
+  WALLET_CHRONIK_URL,
+  WALLET_MAX_TX_INPUTS,
+  WALLET_MAX_TX_SIZE,
+} from '@/utils/constants'
+import {
+  deserialize,
+  serialize,
+  toXPI,
+} from '@/utils/functions'
 const { saveChainState, saveMutableWalletState, loadWalletState } = walletStore
 /**
  * Local types

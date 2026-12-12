@@ -1,76 +1,65 @@
 # Context map
 
-Last updated: 2026-12-15
+`rank-extension-ts` is a browser extension with three bounded contexts:
+**Wallet** keeps the keys and the money, **Curation** is the on-page X
+surface, and **Protocol** is everything that talks to services. The
+extension is the only Lotusia surface that holds key material; every
+other surface observes outcomes.
 
-rank-extension-ts is a single WXT Manifest V3 browser extension. The code is
-partitioned into four bounded contexts. The popup and content script run in
-different extension worlds and share state through WXT extension storage and
-typed messaging.
+## Relationships
+
+```text
++--------------------------------------------------------------------------+
+|  PROTOCOL (in-repo)                       docs/contexts/protocol/        |
+|  Instance identity, auth, service links   protocol/CONTEXT.md            |
+|  Owns: instance PoW id, BlockDataSig,     (W1: dashboard handshake)      |
+|  RANK API calls, chronik endpoint urls                                   |
++------+----------------------------------------+--------------------------+
+       |  votes (signed burns)                  |  rankings, auth
+       v                                        v
++-----------------------------------+     +--------------------------------+
+|  WALLET (in-repo)                 |     |  SERVICES                      |
+|  docs/contexts/wallet/CONTEXT.md  |     |  rank API, chronik, explorer   |
+|  Owns: seed, keys, UTXO cache,    |     |  Upstream. Never see key       |
+|  tx crafting, chain-anchor gate   |     |  material.                     |
++------+------------------------------------------+-----------------------+
+       |  vote intent, wallet state                |  render rank, CTA
+       v                                           v
++--------------------------------------------------------------------------+
+|  CURATION (in-repo)                        docs/contexts/curation/       |
+|  The X surface. Owns: selectors, parsers,  curation/CONTEXT.md           |
+|  vote buttons, rank presentation                                          |
++--------------------------------------------------------------------------+
+```
 
 ## Contexts
 
 | Context | Responsibility | Owns |
 |---|---|---|
-| `wallet` | Holds the HD wallet, tracks UTXOs and chain state, and crafts and broadcasts Lotus sends, UTXO consolidation, and RANK vote transactions. | `entrypoints/background/modules/wallet.ts`, `entrypoints/background/stores/wallet.ts`, `entrypoints/background/messaging/wallet.ts`, `utils/chain-anchor.ts`, `utils/marker.ts` |
-| `instance` | Maintains the extension instance identity, Stewardship registration, BlockDataSig authorization, and per-profile and per-post metadata caches. | `entrypoints/background/modules/instance.ts`, `entrypoints/background/stores/instance.ts`, `entrypoints/background/messaging/instance.ts`, instance helpers in `utils/functions.ts` |
-| `twitter-content` | Runs on X.com pages: parses posts and profiles, injects vote buttons and reputation badges, blurs or hides content, and submits votes. | `entrypoints/twitter.content/**`, `utils/types.ts` |
-| `popup` | Provides the extension popup UI: home stats, receive, give, settings, and wallet restore and reveal flows. Owns the user settings contract consumed by the content script. | `entrypoints/popup/**`, `components/**`, `entrypoints/background/stores/settings.ts` |
+| `wallet` | Custody and movement of Lotus: derivation, balances, sends, votes, consolidation, signing under the chain-anchor gate. | `entrypoints/background/` (wallet module, stores), `utils/functions.ts` (WalletBuilder), `utils/chain-anchor.ts`, `utils/marker.ts`. |
+| `curation` | The X surface: read the DOM, render rank, collect vote intents, hand them to Wallet. | `entrypoints/twitter.content/` (selectors, parsers, overlay, shadow styles), `entrypoints/background/` post and profile meta caches. |
+| `protocol` | Instance identity and every conversation with a service: the RANK API auth cycle, the chronik endpoints, and (W1) the dashboard-extension handshake. | `entrypoints/background/modules/instance.ts`, `utils/constants.ts` service URLs, the W1 protocol client. |
 
-`entrypoints/background/index.ts` is the background composition root. It wires
-the wallet and instance messaging handlers and validates that every message
-sender ID matches `browser.runtime.id`.
+## External edges
 
-## Relationships
+- **Upstream: the RANK API** (`rank-backend-ts` deployments). Authenticated
+  through Protocol's BlockDataSig cycle; never sees keys.
+- **Upstream: chronik** (the chain indexer). Wallet subscribes and
+  broadcasts; the chain-anchor gate reads tips through it.
+- **Peer: the dashboard** (`rank-dashboard`). Post-rebuild, the Curation
+  and Wallet state a visitor sees there comes through the dashboard
+  extension protocol (dashboard ADR-0011, protocol v1).
+- **Upstream: `@lotusia/theme` and `@lotusia/ui`** (branding). Pinned npm
+  releases; the design model is consumed, never forked.
+- **Upstream: `xpi-ts`** (the SDK). Transaction crafting, the split
+  marker, chain-anchor constants, and the lokad RANK codec all come from
+  the pinned SDK release; this repo does not re-implement them.
 
-- `popup` to `wallet`: sends `popup:*` RPC messages
-  (`popup:loadWalletState`, `popup:initializeWallet`,
-  `popup:needsUtxoConsolidation`, `popup:defragWallet`, `popup:sendLotus`,
-  `popup:loadSigningKey`, `popup:loadSeedPhrase`) through `walletMessaging`,
-  and watches wallet storage items (`balance`, `scriptPayload`, `tipHeight`,
-  `tipHash`) through `walletStore`.
-- `popup` to `instance`: reads and writes instance storage through
-  `instanceStore`, watches `instanceId`, and uses `InstanceTools` and
-  `authorizedFetch` to answer BlockDataSig challenges with a signature from the
-  wallet signing key. It also holds the `popup:registerInstance` message
-  contract.
-- `popup` owns settings; `twitter-content` watches the same settings storage
-  items (`voteAmount`, `autoBlurPosts`, `autoHideProfiles`, `autoHideThreshold`,
-  `autoHidePositiveVoteToggle`, `autoHidePositiveVoteThreshold`,
-  `autoHideIfDownvoted`).
-- `twitter-content` to `wallet`: reads the wallet `scriptPayload` from
-  `walletStore` and sends `content-script:submitRankVote` through
-  `walletMessaging`. The wallet exposes `content-script:getScriptPayload`.
-- `twitter-content` to `instance`: reads and writes `PostMeta` and `ProfileMeta`
-  through `instanceStore`, namespaced by the wallet `scriptPayload` and platform.
-- `wallet` and `instance` both read and write extension storage directly.
-  Cross-context access in this repository is through shared store modules and
-  typed messages rather than a network boundary.
+## Rules that hold across contexts
 
-## External systems
-
-| System | Interaction |
-|---|---|
-| X.com | `twitter-content` attaches to `div#react-root` in an isolated world at `document_end`, reads DOM attributes and URLs, and mutates post cards and avatars. |
-| RANK API (`https://rank.lotusia.org/api/v1`) | `twitter-content` reads rankings for profiles and posts; `instance` posts to `/instance/register`; `popup` reads `/wallet/summary/...` and `/stats/...`. |
-| Chronik (`https://chronik.lotusia.org`) | `wallet` queries the UTXO set, subscribes to its P2PKH script over WebSocket, validates UTXOs, fetches block timestamps, and broadcasts transactions. |
-| Lotus chain | `wallet` signs sends and RANK votes with the active chain anchor and fork ID from `utils/chain-anchor.ts`. |
-
-## Shared kernel
-
-`xpi-ts/lib/lokad` supplies RANK output types and encoding, `xpi-ts/lib/bitcore`
-supplies wallet primitives and chain activation constants, `chronik-client`
-supplies the Chronik client, and `@webext-core/messaging` supplies typed
-extension messaging. `utils/constants.ts` and the general conversion helpers in
-`utils/functions.ts` are shared across contexts.
-
-## Open questions
-
-- The settings store lives with the popup context in the code but is a shared
-  contract with `twitter-content`; a future split could give settings its own
-  context if it grows beyond the seven current settings.
-- The `popup:registerInstance` message and
-  `components/forms/RegisterInstance.vue` exist, but no mounted popup component
-  currently sends the message.
-- The repository calls transaction base units satoshis and converts with
-  1 XPI = 1,000,000 satoshis (6 decimals, matching `xpi-ts`), while the
-  monorepo glossary still states 10^8. Confirm before editing either document.
+1. **Keys never leave Wallet.** Curation and Protocol see signed
+   outcomes, never seed phrases, xprvs, or WIFs.
+2. **One direction of intent.** Curation proposes votes; Wallet disposes
+   (signs, broadcasts, reconciles). No path signs outside Wallet.
+3. **Amounts are decimal satoshi strings on any boundary.** Parse with
+   `BigInt` (`1 XPI = 1,000,000 sats`); `Number()` loses precision.
