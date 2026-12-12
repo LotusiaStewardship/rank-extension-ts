@@ -151,8 +151,9 @@ describe('needsUtxoConsolidation', () => {
   it('is false even with 2000 dust UTXOs (the pop loop caps the estimate first)', () => {
     // Pinned sharp edge: the consolidation trigger compares the popped
     // shape against WALLET_MAX_TX_SIZE, so a wallet drowning in UTXOs
-    // never reports needing consolidation. W2's rebuild decides whether
-    // the trigger changes; until then, defrag only runs when asked.
+    // never reports needing consolidation. DEV-559 decision (W4): the
+    // trigger stays unwired on purpose; consolidation is user-invoked
+    // from the popup's Settings page.
     const { wm } = managerWithUtxos(
       Array.from({ length: 2000 }, () => ({ value: '700' })),
     )

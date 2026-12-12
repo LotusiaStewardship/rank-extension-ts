@@ -1,6 +1,6 @@
 {
   "name": "rank-extension-ts",
-  "description": "manifest.json description",
+  "description": "The Lotusia reputation extension: a Lotus wallet and vote surface for X (Twitter)",
   "private": true,
   "version": "1.4.0-beta",
   "type": "module",

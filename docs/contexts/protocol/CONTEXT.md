@@ -18,10 +18,10 @@ carries identifiers and signed outcomes, never keys.
   `__tests__/characterization-instance.test.ts`).
 - **The auth cycle (`entrypoints/background/modules/instance.ts`):**
   parsing the `WWW-Authenticate: BlockDataSig` challenge (blockhash,
-  blockheight), building the base64 Authorization payload, and the
-  420-block expiry check (pinned in the same file's tests, including the
-  pinned mismatch between the builder's base64 form and the parser's
-  raw form).
+  blockheight, matched in full and validated as a safe integer),
+  building the base64 Authorization payload, and the 420-block expiry
+  check (pinned in the same file's tests; the parser decodes the
+  builder's base64 form, so a built header round-trips — DEV-559).
 - **Service endpoints (`utils/constants.ts`):** the RANK API, chronik,
   and explorer origins, and the manifest `host_permissions` /
   `externally_connectable` that authorize them.
@@ -71,6 +71,7 @@ carries identifiers and signed outcomes, never keys.
 
 ## Open questions
 
-The pinned sharp edges (an 11-digit blockheight truncates to ten; the
-Authorization builder and parser disagree about base64) are recorded in
-the characterization suite and return with the W1 protocol rebuild.
+None currently. The two pinned v1 sharp edges (the Authorization
+builder/parser base64 mismatch, and the 10-digit blockheight truncation)
+were fixed in W4 (DEV-559) with the wire form unchanged; the
+characterization suite pins the fixed behavior.

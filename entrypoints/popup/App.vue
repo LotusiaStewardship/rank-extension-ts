@@ -8,12 +8,10 @@ const windowWidth = shallowRef('')
 /**
  * Vue lifecycle hooks
  */
-/**  */
 onMounted(() => {
   browser.extension
     .getViews()
     .map(view => {
-      console.log(view)
       // @wxt-dev/browser types getViews() as a narrow Window without the DOM
       // members this sizing logic reads, so view the window through its DOM shape
       const domView = view as unknown as {

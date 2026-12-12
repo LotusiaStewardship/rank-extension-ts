@@ -5,67 +5,27 @@
  -->
 <script setup lang="ts">
 /** Vue components */
-import { LPageHeader } from '@lotusia/ui'
+import { LLink, LPageHeader } from '@lotusia/ui'
 import LoadingSpinnerMessage from '@/components/LoadingSpinnerMessage.vue'
 /** Modules and types */
-import type { ShallowRef } from 'vue'
-import type { SettingName, Setting, SettingLocale } from '@/entrypoints/background/stores/settings'
+import type { Setting, SettingName } from '@/entrypoints/background/stores/settings'
 import { settingsStore, DefaultExtensionSettings } from '@/entrypoints/background/stores/settings'
+import { storage } from 'wxt/utils/storage'
 import { walletMessaging } from '@/entrypoints/background/messaging'
 import { WalletBuilder } from '@/entrypoints/background/modules/wallet'
+import { deserialize } from '@/utils/functions'
 import {
+  DEFAULT_EXPLORER_URL,
   WALLET_BIP39_MIN_WORDS,
   WALLET_BIP39_MAX_WORDS,
 } from '@/utils/constants'
 /**
  * Constants
  */
-/** Setting locales, not in use yet */
-const SettingsLocale: SettingLocale[] = [
-  {
-    name: 'voteAmount',
-    label: 'Vote Amount (XPI)',
-    placeholder: 'Enter vote amount in XPI',
-    helper: 'How much Lotus do you want to burn with each vote? (Default: 100 XPI)',
-  },
-  {
-    name: 'autoBlurPosts',
-    label: 'Blur Low-Value Content',
-    placeholder: '',
-    helper: 'If enabled, low-value content from any creator will be blurred (Default: On)',
-  },
-  {
-    name: 'autoHideProfiles',
-    label: 'Hide Low-Value Creators',
-    placeholder: '',
-    helper: 'If enabled, content from creators will automatically be hidden if their reputation is below the specified threshold (Default: On)',
-  },
-  {
-    name: 'autoHideThreshold',
-    label: 'Reputation Threshold (XPI)',
-    placeholder: 'Enter threshold amount in XPI',
-    helper: '(Default: -5,000 XPI)',
-  },
-  {
-    name: 'autoHidePositiveVoteToggle',
-    label: 'Positive Reputation Threshold (%)',
-    placeholder: 'Enter threshold amount in percentage points',
-    helper: 'For example, creators with 1 positive vote and 10 negative votes will have a positive ratio less than 10% and will be considered low-value (Default: 10%)',
-  },
-  {
-    name: 'autoHidePositiveVoteThreshold',
-    label: 'Positive Reputation Threshold (%)',
-    placeholder: 'Enter threshold amount in percentage points',
-    helper: 'For example, creators with 1 positive vote and 10 negative votes will have a positive ratio less than 10% and will be considered low-value (Default: 10%)',
-  },
-  {
-    name: 'autoHideIfDownvoted',
-    label: 'Only Hide if We Downvoted',
-    helper: 'Low-value creators will only be hidden if we have downvoted them with this Lotus wallet',
-  }
-]
+/** Positive vote ratio options, in percentage points */
+const RATIO_OPTIONS = [50, 60, 70, 80, 90]
 /**
- * Vue component definitions
+ * Vue emits
  */
 const emit = defineEmits<{
   'restore-seed-phrase': [string]
@@ -81,21 +41,20 @@ const restoreSeedPhrase = shallowRef('')
 const overwriteSeedPhrase = shallowRef(false)
 // Settings reactive properties
 const voteAmount = shallowRef<string>('')
-const autoBlurPosts: ShallowRef<undefined | boolean> = shallowRef()
-const autoHideProfiles: ShallowRef<undefined | boolean> = shallowRef()
+const autoBlurPosts = shallowRef<boolean | undefined>()
+const autoHideProfiles = shallowRef<boolean | undefined>()
 const autoHideThreshold = shallowRef<string>('')
-const autoHidePositiveVoteToggle: ShallowRef<undefined | boolean> = shallowRef()
-const autoHidePositiveVoteThreshold = shallowRef<number>(10)
-const autoHideIfDownvoted: ShallowRef<undefined | boolean> = shallowRef()
+const autoHidePositiveVoteToggle = shallowRef<boolean | undefined>()
+const autoHidePositiveVoteThreshold = shallowRef<number>(RATIO_OPTIONS[0]!)
+const autoHideIfDownvoted = shallowRef<boolean | undefined>()
 const voteAmountError = shallowRef('')
-// Visual feedback indicators for saved settings
-const showVoteAmountSaved = shallowRef(false)
-const showAutoBlurPostsSaved = shallowRef(false)
-const showAutoHideProfilesSaved = shallowRef(false)
-const showAutoHideThresholdSaved = shallowRef(false)
-const showAutoHidePositiveVoteToggleSaved = shallowRef(false)
-const showAutoHidePositiveVoteThresholdSaved = shallowRef(false)
-const showAutoHideIfDownvotedSaved = shallowRef(false)
+// Visual feedback indicators for saved settings, keyed by setting name
+const savedIndicators = ref<Record<string, boolean>>({})
+// Consolidation affordance (DEV-559 decision: user-invoked, no auto-trigger)
+const utxoCount = shallowRef<number | null>(null)
+const consolidating = shallowRef(false)
+const consolidateTxids = ref<string[]>([])
+const consolidateMessage = shallowRef('')
 /**
  * Vue computed properties
  */
@@ -115,16 +74,53 @@ const initialized = computed(() =>
 /**
  * Functions
  */
-
 /**
  * Shows a saved indicator for a specific setting
- * @param indicatorRef - The reactive reference for the indicator
+ * @param name - The name of the saved setting
  */
-function showSavedIndicator(indicatorRef: ShallowRef<boolean>) {
-  indicatorRef.value = true
+function showSavedIndicator(name: SettingName) {
+  savedIndicators.value[name] = true
   setTimeout(() => {
-    indicatorRef.value = false
+    savedIndicators.value[name] = false
   }, 500)
+}
+/**
+ * Resolve the storage item a setting name persists through
+ * @param name - The setting name
+ */
+function storageItemFor(name: SettingName) {
+  switch (name) {
+    case 'voteAmount':
+      return settingsStore.voteAmountStorageItem
+    case 'autoBlurPosts':
+      return settingsStore.autoBlurPostsStorageItem
+    case 'autoHideProfiles':
+      return settingsStore.autoHideProfilesStorageItem
+    case 'autoHideThreshold':
+      return settingsStore.autoHideThresholdStorageItem
+    case 'autoHidePositiveVoteToggle':
+      return settingsStore.autoHidePositiveVoteToggleStorageItem
+    case 'autoHidePositiveVoteThreshold':
+      return settingsStore.autoHidePositiveVoteThresholdStorageItem
+    case 'autoHideIfDownvoted':
+      return settingsStore.autoHideIfDownvotedStorageItem
+  }
+}
+/**
+ * Persist one setting, carrying the template's type and subSettings so the
+ * stored shape stays what the content script watches
+ * @param name - The setting name
+ * @param value - The value to store
+ */
+async function saveSetting(name: SettingName, value: string) {
+  const template = DefaultExtensionSettings[name]
+  const setting: Setting = {
+    name,
+    type: template.type,
+    value,
+    subSettings: template.subSettings,
+  }
+  await storageItemFor(name)!.setValue(setting)
 }
 /**
  * Toggles the display of the existing wallet seed phrase.
@@ -138,11 +134,10 @@ async function toggleExistingSeedPhrase() {
 }
 /**
  * Handles the restoration of the wallet seed phrase.
- * If the seed phrase is valid, it sets the seed phrase in the walletSeedPhrase injectable.
- * If invalid, it does not set the seed phrase.
+ * If the seed phrase is valid, it is handed to the ancestor component
+ * which rebuilds the wallet from it.
  */
 async function handleRestoreSeedPhrase() {
-  console.log('handleRestoreSeedPhrase', isRestoreSeedPhraseValid.value)
   if (isRestoreSeedPhraseValid.value) {
     // send seed phrase to ancestor component for processing
     emit('restore-seed-phrase', restoreSeedPhrase.value.trim())
@@ -152,8 +147,8 @@ async function handleRestoreSeedPhrase() {
   }
 }
 /**
- * Validates user-provided seed phrase is valid and does not match
- * the existing seed phrase saved in the wallet
+ * Validates user-provided seed phrase is a valid BIP39 mnemonic within
+ * the supported word count
  * @param seedPhrase
  */
 function validateSeedPhrase(seedPhrase: string) {
@@ -216,53 +211,27 @@ async function saveVoteAmount() {
   }
 
   try {
-    await settingsStore.voteAmountStorageItem.setValue({
-      name: 'voteAmount',
-      type: 'input',
-      value: voteAmount.value,
-    })
-    showSavedIndicator(showVoteAmountSaved)
+    await saveSetting('voteAmount', voteAmount.value)
+    showSavedIndicator('voteAmount')
   } catch (error) {
     console.error('Failed to save vote amount:', error)
     voteAmountError.value = 'Failed to save vote amount'
   }
 }
 /**
- * Save auto blur posts setting
+ * Save a boolean toggle setting
+ * @param name - The setting name
+ * @param value - The boolean value to store
  */
-async function saveAutoBlurPosts() {
-  // If the value is undefined, set it to the default value
-  if (autoBlurPosts.value === undefined) {
-    autoBlurPosts.value = DefaultExtensionSettings.autoBlurPosts.value === 'true'
+async function saveToggle(name: SettingName, value: boolean | undefined) {
+  if (value === undefined) {
+    value = DefaultExtensionSettings[name].value === 'true'
   }
   try {
-    await settingsStore.autoBlurPostsStorageItem.setValue({
-      name: 'autoBlurPosts',
-      type: 'toggle',
-      value: autoBlurPosts.value.toString(),
-    })
-    showSavedIndicator(showAutoBlurPostsSaved)
+    await saveSetting(name, value.toString())
+    showSavedIndicator(name)
   } catch (error) {
-    console.error('Failed to save auto blur posts:', error)
-  }
-}
-/**
- * Save auto hide profiles setting
- */
-async function saveAutoHideProfiles() {
-  if (autoHideProfiles.value === undefined) {
-    autoHideProfiles.value = DefaultExtensionSettings.autoHideProfiles.value === 'true'
-  }
-  try {
-    await settingsStore.autoHideProfilesStorageItem.setValue({
-      name: 'autoHideProfiles',
-      type: 'toggle',
-      value: autoHideProfiles.value?.toString(),
-      subSettings: ['autoHideThreshold', 'autoHidePositiveVoteThreshold', 'autoHideIfDownvoted'],
-    })
-    showSavedIndicator(showAutoHideProfilesSaved)
-  } catch (error) {
-    console.error('Failed to save auto hide profiles:', error)
+    console.error(`Failed to save ${name}:`, error)
   }
 }
 /**
@@ -273,85 +242,67 @@ async function saveAutoHideThreshold() {
     autoHideThreshold.value = DefaultExtensionSettings.autoHideThreshold.value
   }
   try {
-    await settingsStore.autoHideThresholdStorageItem.setValue({
-      name: 'autoHideThreshold',
-      type: 'input',
-      value: autoHideThreshold.value,
-    })
-    showSavedIndicator(showAutoHideThresholdSaved)
+    await saveSetting('autoHideThreshold', autoHideThreshold.value)
+    showSavedIndicator('autoHideThreshold')
   } catch (error) {
     console.error('Failed to save auto hide threshold:', error)
   }
 }
 /**
- * Universal save function for auto hide positive vote threshold setting
+ * Save the positive vote ratio threshold from the select control
  */
 async function saveAutoHidePositiveVoteThreshold() {
-  if (autoHidePositiveVoteThreshold.value === undefined) {
-    autoHidePositiveVoteThreshold.value = parseInt(DefaultExtensionSettings.autoHidePositiveVoteThreshold.value)
-  }
   try {
-    await settingsStore.autoHidePositiveVoteThresholdStorageItem.setValue({
-      name: 'autoHidePositiveVoteThreshold',
-      type: 'slider',
-      value: autoHidePositiveVoteThreshold.value.toString(),
-    })
-    showSavedIndicator(showAutoHidePositiveVoteThresholdSaved)
+    await saveSetting(
+      'autoHidePositiveVoteThreshold',
+      autoHidePositiveVoteThreshold.value.toString(),
+    )
+    showSavedIndicator('autoHidePositiveVoteThreshold')
   } catch (error) {
-    console.error('Failed to save auto hide positive vote threshold:', error)
+    console.error('Failed to save positive vote ratio threshold:', error)
   }
 }
 /**
- * Save auto hide positive vote toggle setting
+ * Refresh the UTXO count the consolidation affordance reports
  */
-async function saveAutoHidePositiveVoteToggle() {
-  if (autoHidePositiveVoteToggle.value === undefined) {
-    autoHidePositiveVoteToggle.value = DefaultExtensionSettings.autoHidePositiveVoteToggle.value === 'true'
-  }
+async function refreshUtxoCount() {
   try {
-    await settingsStore.autoHidePositiveVoteToggleStorageItem.setValue({
-      name: 'autoHidePositiveVoteToggle',
-      type: 'toggle',
-      value: autoHidePositiveVoteToggle.value?.toString(),
-    })
-    showSavedIndicator(showAutoHidePositiveVoteToggleSaved)
-  } catch (error) {
-    console.error('Failed to save auto hide positive vote toggle:', error)
+    const raw = (await storage.getItem('local:wallet:utxos')) as string | null
+    utxoCount.value = raw ? deserialize(raw).size : 0
+  } catch (e) {
+    console.error('Failed to read the UTXO cache:', e)
+    utxoCount.value = null
   }
 }
 /**
- * Update auto hide positive vote threshold from radio button selection
+ * Consolidate the wallet's UTXO set; user-invoked (DEV-559 decision: the
+ * wallet keeps no automatic consolidation trigger)
  */
-async function updateAutoHidePositiveVoteThreshold(threshold: string) {
-  const thresholdInt = parseInt(threshold)
-  if (thresholdInt !== autoHidePositiveVoteThreshold.value) {
-    autoHidePositiveVoteThreshold.value = thresholdInt
-    await saveAutoHidePositiveVoteThreshold()
-  }
-}
-/**
- * Save auto hide if downvoted setting
- */
-async function saveAutoHideIfDownvoted() {
-  if (autoHideIfDownvoted.value === undefined) {
-    autoHideIfDownvoted.value = DefaultExtensionSettings.autoHideIfDownvoted.value === 'true'
-  }
+async function consolidateWallet() {
+  consolidating.value = true
+  consolidateMessage.value = ''
   try {
-    await settingsStore.autoHideIfDownvotedStorageItem.setValue({
-      name: 'autoHideIfDownvoted',
-      type: 'toggle',
-      value: autoHideIfDownvoted.value?.toString(),
-    })
-    showSavedIndicator(showAutoHideIfDownvotedSaved)
-  } catch (error) {
-    console.error('Failed to save auto hide if downvoted:', error)
+    const txids = await walletMessaging.sendMessage(
+      'popup:defragWallet',
+      undefined,
+    )
+    consolidateTxids.value = txids
+    consolidateMessage.value = txids.length === 0
+      ? 'No low-value UTXOs needed consolidating.'
+      : ''
+  } catch (e) {
+    console.error('Failed to consolidate the wallet:', e)
+    consolidateMessage.value = 'Consolidation failed; try again.'
   }
+  consolidating.value = false
+  await refreshUtxoCount()
 }
 /**
  * Vue lifecycle hooks
  */
 onMounted(() => {
   loadSettings()
+  refreshUtxoCount()
 })
 </script>
 <template>
@@ -378,9 +329,8 @@ onMounted(() => {
           <div class="flex items-center gap-2 mb-2">
             <label class="text-sm font-medium text-content">Vote Amount (XPI)</label>
             <!-- Saved indicator -->
-            <span v-if="showVoteAmountSaved"
-              class="saved-indicator text-xs text-success font-medium">✓
-              Saved</span>
+            <span v-if="savedIndicators['voteAmount']"
+              class="saved-indicator text-xs text-success font-medium">Saved</span>
           </div>
           <input id="vote-amount" v-model="voteAmount" type="number" min="1" step="1"
             placeholder="Enter vote amount in XPI" @blur="saveVoteAmount"
@@ -400,15 +350,15 @@ onMounted(() => {
               <div class="flex items-center gap-2 mb-1">
                 <label class="text-sm font-medium text-content">Blur Low-Value Content</label>
                 <!-- Saved indicator -->
-                <span v-if="showAutoBlurPostsSaved"
-                  class="saved-indicator text-xs text-success font-medium">✓
-                  Saved</span>
+                <span v-if="savedIndicators['autoBlurPosts']"
+                  class="saved-indicator text-xs text-success font-medium">Saved</span>
               </div>
               <p class="text-content-muted">
                 If enabled, will blur content that is ranked below 0 XPI (Default: On)
               </p>
             </div>
-            <input type="checkbox" v-model="autoBlurPosts" @change="saveAutoBlurPosts" class="h-4 w-4 accent-primary" />
+            <input type="checkbox" v-model="autoBlurPosts" @change="saveToggle('autoBlurPosts', autoBlurPosts)"
+              class="h-4 w-4 accent-primary" />
           </div>
         </div>
 
@@ -419,16 +369,16 @@ onMounted(() => {
               <div class="flex items-center gap-2 mb-1">
                 <label class="text-sm font-medium text-content">Hide Low-Value Creators</label>
                 <!-- Saved indicator -->
-                <span v-if="showAutoHideProfilesSaved"
-                  class="saved-indicator text-xs text-success font-medium">✓
-                  Saved</span>
+                <span v-if="savedIndicators['autoHideProfiles']"
+                  class="saved-indicator text-xs text-success font-medium">Saved</span>
               </div>
               <p class="text-content-muted">
                 If enabled, content from creators will automatically be hidden if their reputation is below the
                 specified threshold (Default: On)
               </p>
             </div>
-            <input type="checkbox" v-model="autoHideProfiles" @change="saveAutoHideProfiles" class="h-4 w-4 accent-primary" />
+            <input type="checkbox" v-model="autoHideProfiles" @change="saveToggle('autoHideProfiles', autoHideProfiles)"
+              class="h-4 w-4 accent-primary" />
           </div>
         </div>
 
@@ -438,9 +388,8 @@ onMounted(() => {
             <div class="flex items-center gap-2 mb-1">
               <label class="text-sm font-medium text-content">Rank Threshold (XPI)</label>
               <!-- Saved indicator -->
-              <span v-if="showAutoHideThresholdSaved"
-                class="saved-indicator text-xs text-success font-medium">✓
-                Saved</span>
+              <span v-if="savedIndicators['autoHideThreshold']"
+                class="saved-indicator text-xs text-success font-medium">Saved</span>
             </div>
             <input id="auto-hide-threshold" v-model="autoHideThreshold" type="number"
               placeholder="Enter threshold amount in XPI" @blur="saveAutoHideThreshold"
@@ -452,45 +401,37 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- Auto Hide Threshold for Positive Vote Ratio (only shown when auto hide profiles is enabled) -->
+        <!-- Positive Vote Ratio Setting (only shown when auto hide profiles is enabled) -->
         <div class="py-2 border-l border-border" v-show="autoHideProfiles">
           <div class="pl-3">
             <div class="flex items-center justify-between">
 
               <div class="pr-4 pb-2">
                 <div class="flex items-center gap-2 mb-1">
-                  <label class="text-sm font-medium text-content">Reputation Threshold</label>
+                  <label class="text-sm font-medium text-content">Positive Vote Ratio Check</label>
                   <!-- Saved indicator -->
-                  <span v-if="showAutoHidePositiveVoteThresholdSaved"
-                    class="saved-indicator text-xs text-success font-medium">✓
-                    Saved</span>
+                  <span v-if="savedIndicators['autoHidePositiveVoteToggle']"
+                    class="saved-indicator text-xs text-success font-medium">Saved</span>
                 </div>
                 <p class="text-xs text-content-muted">
-                  If enabled, creators will be considered low-value if their reputation is below the selected
-                  threshold
-                  (Default: On)
+                  If enabled, a creator whose ranking is above the threshold is only hidden when their positive
+                  vote ratio is also below the selected percentage (Default: On)
                 </p>
               </div>
-              <input type="checkbox" v-model="autoHidePositiveVoteToggle" @change="saveAutoHidePositiveVoteToggle"
+              <input type="checkbox" v-model="autoHidePositiveVoteToggle"
+                @change="saveToggle('autoHidePositiveVoteToggle', autoHidePositiveVoteToggle)"
                 class="h-4 w-4 accent-primary" />
             </div>
-            <div class="p-2">
-              <div class="flex justify-between items-start">
-                <!-- Template profile avatars with sentiment badges - clickable selection -->
-                <div v-for="threshold in [50, 60, 70, 80, 90]" :key="threshold"
-                  class="template-avatar-container flex flex-col items-center">
-                  <div class="template-avatar avatar-reputation cursor-pointer transition-all duration-200"
-                    :class="{ 'avatar-selected': autoHidePositiveVoteThreshold === threshold, 'greyed-out': !autoHidePositiveVoteToggle }"
-                    :data-vote-ratio="threshold.toString()"
-                    @click="updateAutoHidePositiveVoteThreshold(threshold.toString())">
-                    <div class="template-avatar-image flex items-center justify-center">
-                      <span class="text-xs font-semibold text-white dark:text-white ">
-                        {{ threshold }}%
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+            <div class="py-2 flex items-center gap-2" :class="{ 'opacity-50': !autoHidePositiveVoteToggle }">
+              <label for="auto-hide-ratio" class="text-sm font-medium text-content">Positive Vote Ratio</label>
+              <select id="auto-hide-ratio" v-model.number="autoHidePositiveVoteThreshold" :disabled="!autoHidePositiveVoteToggle"
+                @change="saveAutoHidePositiveVoteThreshold"
+                class="rounded-lg border border-border-strong bg-surface px-2 py-1 text-sm text-content disabled:pointer-events-none">
+                <option v-for="threshold in RATIO_OPTIONS" :key="threshold" :value="threshold">{{ threshold }}%</option>
+              </select>
+              <!-- Saved indicator -->
+              <span v-if="savedIndicators['autoHidePositiveVoteThreshold']"
+                class="saved-indicator text-xs text-success font-medium">Saved</span>
             </div>
           </div>
         </div>
@@ -504,16 +445,15 @@ onMounted(() => {
                   <label class="text-sm font-medium text-content">Only Hide if We
                     Downvoted</label>
                   <!-- Saved indicator -->
-                  <span v-if="showAutoHideIfDownvotedSaved"
-                    class="saved-indicator text-xs text-success font-medium">✓
-                    Saved</span>
+                  <span v-if="savedIndicators['autoHideIfDownvoted']"
+                    class="saved-indicator text-xs text-success font-medium">Saved</span>
                 </div>
                 <p class="text-content-muted">
                   Low-value creators will only be hidden if we have downvoted them with this Lotus wallet
                 </p>
               </div>
-              <input type="checkbox" v-model="autoHideIfDownvoted" @change="saveAutoHideIfDownvoted"
-                class="h-4 w-4 accent-primary" />
+              <input type="checkbox" v-model="autoHideIfDownvoted"
+                @change="saveToggle('autoHideIfDownvoted', autoHideIfDownvoted)" class="h-4 w-4 accent-primary" />
             </div>
           </div>
         </div>
@@ -526,13 +466,13 @@ onMounted(() => {
 
         <!-- Wallet Section -->
         <div class="py-2">
-          <label for="existing-seed-phrase" class="block text-sm font-medium text-content">Reveal / Hide Wallet
-            Password</label>
+          <label for="existing-seed-phrase" class="block text-sm font-medium text-content">Reveal / Hide Seed
+            Phrase</label>
           <textarea id="existing-seed-phrase" :rows="2" placeholder="" v-model="existingSeedPhrase" readonly
             class="w-full rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-sm text-content"></textarea>
-          <p class="text-danger">IMPORTANT: This password is your Lotus wallet. YOU CANNOT
+          <p class="text-danger">IMPORTANT: This seed phrase is your Lotus wallet. YOU CANNOT
             RECOVER
-            THIS PASSWORD IF YOU LOSE IT. Keep it safe; memorize it. DO NOT share
+            IT IF YOU LOSE IT. Keep it safe; memorize it. DO NOT share
             with anyone you would not trust with your bank account.
           </p>
         </div>
@@ -540,14 +480,14 @@ onMounted(() => {
           <button type="button" @click="toggleExistingSeedPhrase"
             class="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-primary-text transition-colors hover:bg-surface-sunken">
             {{
-              existingSeedPhrase ? 'Hide wallet password' : 'Reveal wallet password'
+              existingSeedPhrase ? 'Hide seed phrase' : 'Reveal seed phrase'
             }}
           </button>
         </div>
         <div class="py-2">
           <label for="restore-seed-phrase" class="block text-sm font-medium text-content">Restore Lotus Wallet</label>
           <textarea id="restore-seed-phrase" :rows="2"
-            placeholder="Input your wallet password here and click Restore Wallet" v-model="restoreSeedPhrase"
+            placeholder="Input your seed phrase here and click Restore Wallet" v-model="restoreSeedPhrase"
             class="w-full rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-sm text-content"></textarea>
         </div>
         <div class="py-2 flex justify-between items-center gap-2">
@@ -561,21 +501,48 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- Wallet Maintenance Section -->
+      <div class="mb-4">
+        <h5 class="text-lg font-semibold text-content mb-2">Wallet Maintenance</h5>
+        <hr class="border-border mb-2">
+
+        <!-- Consolidation affordance: user-invoked (DEV-559 decision; the wallet
+             keeps no automatic consolidation trigger) -->
+        <div class="py-2">
+          <div class="flex items-center gap-2 mb-2">
+            <label class="text-sm font-medium text-content">Consolidate Wallet</label>
+          </div>
+          <p class="text-sm text-content-muted">
+            Consolidation merges your wallet's low-value UTXOs (at or below 100 XPI each) into
+            larger ones, one transaction per 600 inputs. Run it if your wallet has accumulated
+            many small deposits.
+          </p>
+          <p v-if="utxoCount !== null" class="text-sm text-content-muted mt-1">
+            This wallet currently holds {{ utxoCount }} {{ utxoCount === 1 ? 'UTXO' : 'UTXOs' }}.
+          </p>
+          <div class="py-2">
+            <button type="button" :disabled="consolidating" @click="consolidateWallet"
+              class="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-primary-text transition-colors hover:bg-surface-sunken disabled:pointer-events-none disabled:opacity-50">
+              {{ consolidating ? 'Consolidating...' : 'Consolidate wallet' }}
+            </button>
+          </div>
+          <LoadingSpinnerMessage v-show="consolidating" message="Consolidating..." />
+          <p v-if="consolidateMessage" class="text-sm text-content-muted" role="status">{{ consolidateMessage }}</p>
+          <div v-if="consolidateTxids.length > 0" class="text-sm text-content">
+            <p>Consolidated in:</p>
+            <ul class="list-disc pl-6">
+              <li v-for="txid in consolidateTxids" :key="txid">
+                <LLink :href="DEFAULT_EXPLORER_URL + '/tx/' + txid" external>{{ txid }}</LLink>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
     </template>
   </div>
 </template>
 <style lang="css">
-.pb-2 {
-  padding-bottom: 0.5rem;
-}
-
-.greyed-out {
-  opacity: 0.5;
-  pointer-events: none;
-  filter: grayscale(100%);
-  cursor: not-allowed;
-}
-
 .saved-indicator {
   display: inline-block !important;
   animation: fadeInOut 500ms ease-in-out;
@@ -592,119 +559,6 @@ onMounted(() => {
 
   100% {
     opacity: 0;
-  }
-}
-
-/* Template avatar styles */
-.template-avatar-container {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.template-avatar {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  /* overflow: hidden; */
-}
-
-.template-avatar-image {
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 50%;
-}
-
-/* Avatar selection indicator */
-.template-avatar.avatar-selected:not(.greyed-out) {
-  transform: scale(1.15);
-  cursor: default;
-}
-
-.template-avatar.avatar-selected:not(.greyed-out) .template-avatar-image {
-  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-}
-
-/* Avatar reputation badge colors for template avatars */
-.template-avatar.avatar-reputation {
-  position: relative;
-}
-
-.template-avatar.avatar-reputation::after {
-  content: '';
-  position: absolute;
-  left: 0%;
-  top: 0%;
-  height: 25%;
-  width: 25%;
-  border-radius: 50%;
-  outline: 0.15rem solid;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --sentiment-90: rgb(5 223 114);
-    --sentiment-80: rgb(154 230 0);
-    --sentiment-70: rgb(253 199 0);
-    --sentiment-60: rgb(255 185 0);
-    --sentiment-50: rgb(255 137 4);
-  }
-
-  .template-avatar.avatar-reputation::after {
-    outline-color: rgb(31 41 55);
-  }
-
-  .template-avatar.avatar-selected:not(.greyed-out) {
-    box-shadow: 0 0 0 0.1rem rgba(236, 202, 235, 0.5);
-  }
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    --sentiment-90: rgb(0 201 80);
-    --sentiment-80: rgb(124 207 0);
-    --sentiment-70: rgb(240 177 0);
-    --sentiment-60: rgb(254 154 0);
-    --sentiment-50: rgb(255 105 0);
-  }
-
-  .template-avatar.avatar-reputation::after {
-    outline-color: white;
-  }
-
-  .template-avatar.avatar-selected:not(.greyed-out) {
-    box-shadow: 0 0 0 0.1rem rgba(237, 53, 203, 0.5);
-  }
-}
-
-div[class*='avatar-reputation'] {
-  position: relative;
-
-  &::after {
-    content: '';
-    position: absolute;
-  }
-
-  &[data-vote-ratio='50']::after {
-    background: var(--sentiment-50);
-  }
-
-  &[data-vote-ratio='60']::after {
-    background: var(--sentiment-60);
-  }
-
-  &[data-vote-ratio='70']::after {
-    background: var(--sentiment-70);
-  }
-
-  &[data-vote-ratio='80']::after {
-    background: var(--sentiment-80);
-  }
-
-  &[data-vote-ratio='90']::after {
-    background: var(--sentiment-90);
   }
 }
 </style>

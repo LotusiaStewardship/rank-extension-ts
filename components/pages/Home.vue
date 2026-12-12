@@ -2,25 +2,23 @@
 /** Vue components */
 import LoadingSpinnerMessage from '@/components/LoadingSpinnerMessage.vue'
 import HomeMyStats from './home/HomeMyStats.vue'
+import RegisterInstance from '@/components/forms/RegisterInstance.vue'
 /** Types */
 import type { Ref, ShallowRef } from 'vue'
 import type { Unwatch as UnwatchFunction } from 'wxt/utils/storage'
 import type { ScriptChunkPlatformUTF8 } from 'xpi-ts/lib/lokad'
-import type { AuthorizationHeader, AuthenticateHeader } from '@/entrypoints/background/modules/instance'
+import type { AuthenticateHeader, AuthorizationHeader } from '@/entrypoints/background/modules/instance'
+import type { BlockDataSig } from '@/entrypoints/background/stores/instance'
 /** Modules */
 import { InstanceTools } from '@/entrypoints/background/modules/instance'
 import { instanceStore } from '@/entrypoints/background/stores/instance'
+import { instanceMessaging, walletMessaging } from '@/entrypoints/background/messaging'
 import { WalletTools } from '@/entrypoints/background/modules/wallet'
-import { walletMessaging } from '@/entrypoints/background/messaging'
 import { authorizedFetch } from '@/utils/functions'
-/**
- * Vue definitions
- */
-
+import { statsAuthorizationHeader } from '@/entrypoints/popup/stats-auth'
 /**
  * Local types
  */
-/**  */
 type MyStats = {
   firstSeen: string
   lastSeen: string
@@ -28,13 +26,11 @@ type MyStats = {
   totalSats: string
   totalVotes: number
 }
-/**  */
 type RankStatistics = {
   ranking: string
   votesPositive: number
   votesNegative: number
 }
-/**  */
 type TopProfile = {
   total: RankStatistics
   changed: RankStatistics & {
@@ -44,13 +40,11 @@ type TopProfile = {
   profileId: string
   platform: ScriptChunkPlatformUTF8
 }
-/**  */
 type TopPost = TopProfile & {
   postId: string
 }
-/**  */
 type Tab = 'myStats' | 'topProfiles' | 'topPosts'
-/** Tab strip entries; the titles are the existing tab labels */
+/** Tab strip entries; the titles are the rendered tab labels */
 const tabs: { name: Tab; title: string }[] = [
   { name: 'myStats', title: 'My Stats' },
   { name: 'topProfiles', title: 'Trending Profiles' },
@@ -69,7 +63,6 @@ const Twitter = {
 /** RANK API endpoint */
 const API = {
   url: 'https://rank.lotusia.org/api/v1',
-  //url: 'http://172.16.2.20:10655/api/v1',
   myStatsSummary() {
     return `${this.url}/wallet/summary/${instanceId.value}/${walletScriptPayload.value}`
   },
@@ -83,7 +76,7 @@ const API = {
 /**
  * Vue refs
  */
-const watchers: Map<'instanceId', UnwatchFunction> = new Map()
+const watchers: Map<'instanceId' | 'registered', UnwatchFunction> = new Map()
 /** My stats */
 const myStats: Ref<MyStats | null> = ref(null)
 /** Top 5 daily profiles */
@@ -104,7 +97,6 @@ const registerStatus: ShallowRef<boolean> = shallowRef(false)
 const authorizationHeader = ref('')
 /** Current wallet script payload */
 const walletScriptPayload = inject('wallet-script-payload') as ShallowRef<string>
-
 /**
  * Functions
  */
@@ -114,27 +106,19 @@ const { setInterval, clearInterval } = window
  * Get home page data
  */
 async function hydrateHomePage() {
-  console.log('hydrating home page')
-  // 5/20/25: disabled until backend registration is enabled
-  // 8/6/25: enabled again 
   if (instanceId.value && walletScriptPayload.value) {
     myStats.value = (await getMyStats()) || ({} as MyStats)
   }
   topProfiles.value = await getTopProfiles()
   topPosts.value = await getTopPosts()
-  //getMyStats().then(result => myStats.value = result!.pop() as ScriptPayloadActivitySummary)
-  //getTopProfiles().then(result => (topProfiles.value = result))
-  //getTopPosts().then(result => (topPosts.value = result))
 }
 /**
- * Get my stats
- * @param headers - Optional response headers from a "401 Unauthorized" API response
- * @returns {Promise<ScriptPayloadActivitySummary | null>}
+ * Get my stats with the stored authorization header; a rejected header
+ * starts a new BlockDataSig challenge round and retries once with it
+ * @returns {Promise<MyStats>} The wallet activity summary; empty when unauthorized
  */
 async function getMyStats(): Promise<MyStats> {
   loadingMessage.value = 'Fetching stats...'
-  // try to fetch data with the existing authorization header
-  // authorizedFetch will throw the response headers if the request is unauthorized
   try {
     const result = await authorizedFetch(API.myStatsSummary(), {
       Authorization: authorizationHeader.value,
@@ -143,12 +127,9 @@ async function getMyStats(): Promise<MyStats> {
   } catch (headers) {
     const result = await createAuthorizationHeader(headers as Headers)
     if (result) {
-      // store the new authorization header
+      // store the new authorization header for reuse until the API rejects it
       await instanceStore.setAuthorizationHeader(result)
-      // set the new authorization header in the Vue ref
-      // will be used in the next authorizedFetch call
       authorizationHeader.value = result
-      // try again with the new authorization header
       return await getMyStats()
     }
     return {} as MyStats
@@ -163,6 +144,7 @@ async function getTopProfiles(): Promise<TopProfile[]> {
     const result = await fetch(API.topProfiles())
     return (await result.json()) as TopProfile[]
   } catch (e) {
+    console.error('failed to fetch trending profiles', e)
     return []
   }
 }
@@ -175,66 +157,76 @@ async function getTopPosts(): Promise<TopPost[]> {
     const result = await fetch(API.topPosts())
     return (await result.json()) as TopPost[]
   } catch (e) {
+    console.error('failed to fetch trending posts', e)
     return []
   }
 }
 /**
- * Create a new authorization header
- * @param headers - Optional response headers from a "401 Unauthorized" API response
- * @returns {Promise<AuthorizationHeader | null>}
+ * Create a new authorization header from the challenge of a 401 response
+ * @param headers - The response headers of an unauthorized API response
+ * @returns {Promise<AuthorizationHeader | null>} The new header; null when no challenge can be answered
  */
-async function createAuthorizationHeader(headers: Headers): Promise<AuthorizationHeader | null> {
-  // make sure we have an instance ID
-  if (!instanceId.value) {
+async function createAuthorizationHeader(
+  headers: Headers,
+): Promise<AuthorizationHeader | null> {
+  if (!instanceId.value || !walletScriptPayload.value) {
     loadingMessage.value = 'Awaiting instance ID...'
     return null
   }
-  const {
-    parseAuthenticateHeader,
-    toAuthorizationHeader,
-  } = InstanceTools
-  // create a new authorization header
   loadingMessage.value = 'Refreshing auth data...'
-  // get the WWW-Authenticate header from the provided response headers
-  // this header is guaranteed to be present since the request was unauthorized
-  const authenticateHeader = headers.get('www-authenticate')! as AuthenticateHeader
-  const blockData = parseAuthenticateHeader(authenticateHeader)
-  if (!blockData) {
-    console.error(
-      'Failed to parse authenticate header',
-      authenticateHeader,
-      blockData,
-    )
+  // an unauthorized response carries the WWW-Authenticate challenge this
+  // round answers; without one there is nothing to sign
+  const authenticateHeader = headers.get('www-authenticate') as AuthenticateHeader | null
+  if (!authenticateHeader) {
+    console.error('unauthorized response carried no www-authenticate challenge')
     return null
   }
-  // create the authorization data string (payload)
-  const authDataStr = JSON.stringify({
-    instanceId: instanceId.value,
-    scriptPayload: walletScriptPayload.value,
-    ...blockData,
-  })
-  // sign the payload using the stored signing key for one-time use
-  const signature = WalletTools.signMessage(
-    authDataStr,
-    await walletMessaging.sendMessage('popup:loadSigningKey', undefined),
+  const blockData: BlockDataSig | null = InstanceTools.parseAuthenticateHeader(authenticateHeader)
+  if (!blockData) {
+    console.error('failed to parse authenticate header', authenticateHeader)
+    return null
+  }
+  // sign the payload with the stored signing key for one-time use
+  return await statsAuthorizationHeader(
+    blockData,
+    instanceId.value,
+    walletScriptPayload.value,
+    signWithWalletKey,
   )
-  // create and return the authorization header
-  return toAuthorizationHeader(authDataStr, signature)
+}
+/**
+ * Sign a payload string with the wallet signing key held by the background
+ * wallet manager; the key itself never reaches the popup
+ * @param payload - The payload string to sign
+ * @returns {Promise<string>} The signature
+ */
+async function signWithWalletKey(payload: string): Promise<string> {
+  const signingKey = await walletMessaging.sendMessage(
+    'popup:loadSigningKey',
+    undefined,
+  )
+  return WalletTools.signMessage(payload, signingKey)
 }
 /**
  * Vue lifecycle hooks
  */
-/**  */
 onMounted(async () => {
   // hydrate refs from storage
   instanceId.value = await instanceStore.getInstanceId()
   authorizationHeader.value = await instanceStore.getAuthorizationHeader()
   registerStatus.value = await instanceStore.getRegisterStatus()
-  watchers.set('instanceId', instanceStore.instanceIdStorageItem.watch(
-    (newInstanceId) => {
+  watchers.set(
+    'instanceId',
+    instanceStore.instanceIdStorageItem.watch(newInstanceId => {
       instanceId.value = newInstanceId
-    },
-  ))
+    }),
+  )
+  watchers.set(
+    'registered',
+    instanceStore.registeredStorageItem.watch(newStatus => {
+      registerStatus.value = Boolean(newStatus)
+    }),
+  )
   // hydrate refs from RANK API
   await hydrateHomePage()
   // set up auto-update interval if not already set
@@ -242,15 +234,23 @@ onMounted(async () => {
     interval.value = setInterval(hydrateHomePage, 5_000)
   }
 })
-/**  */
 onBeforeUnmount(() => {
   clearInterval(interval.value)
-  watchers.forEach((unwatch) => unwatch())
+  watchers.forEach(unwatch => unwatch())
 })
 </script>
 
 <template>
   <div>
+    <!--
+      The registration opt-in: the backend registration path and onboarding
+      fund exist; the instance id is signed with the wallet key on opt-in.
+      The Steward may veto this line (DEV-559 scope note).
+    -->
+    <RegisterInstance
+      v-if="instanceId && !registerStatus"
+      class="mb-4"
+    />
     <div class="flex border-b border-border" role="tablist">
       <button
         v-for="tab in tabs"
@@ -267,11 +267,6 @@ onBeforeUnmount(() => {
         {{ tab.title }}
       </button>
     </div>
-    <!--
-      Only show myStats if registered
-      5/20/25: Registration is currently disabled
-      8/3/25: Registration is enabled
-    -->
     <div v-show="activeTab === 'myStats'" role="tabpanel">
       <LoadingSpinnerMessage v-if="!myStats" :message="loadingMessage" />
       <HomeMyStats v-else :data="myStats" />

@@ -88,10 +88,13 @@ W2 rebuild (DEV-557), each recorded at its site in
   cannot read back. Both change on-chain bytes the dashboard indexer and
   explorer parse; fixing either is a protocol decision owned with the
   indexer, not a wallet-wave cleanup.
-- **Carried in Wallet (policy deferred):** the
-  `needsUtxoConsolidation` trigger can never fire. Its real policy
-  belongs with the wave that rebuilds the popup and messaging surface;
-  defrag stays user-invoked.
-- **Not Wallet-owned:** the Authorization builder/parser base64 mismatch
-  and the 10-digit blockheight truncation live in the instance module
-  (`modules/instance.ts`), outside the wallet boundary.
+- **Carried in Wallet (decision recorded, DEV-559):** the
+  `needsUtxoConsolidation` trigger can never fire, and the W4 popup
+  rebuild keeps it unwired on purpose. Consolidation is user-invoked
+  through the Settings page's "Consolidate wallet" affordance, which
+  drives `popup:defragWallet`; deciding when a wallet SHOULD be told it
+  needs consolidation stays open for a future wave.
+- **Fixed outside Wallet (DEV-559):** the Authorization builder/parser
+  base64 mismatch and the 10-digit blockheight truncation lived in the
+  instance module (`modules/instance.ts`), outside the wallet boundary;
+  the W4 wave fixed both with the wire form unchanged.

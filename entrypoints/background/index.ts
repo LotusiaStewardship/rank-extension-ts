@@ -88,7 +88,6 @@ export default defineBackground({
           await instanceStore.saveExtensionInstance(instance)
         }
         // set/reset some store values
-        //await instanceStore.setRegisterStatus(false)
         await instanceStore.setAuthorizationHeader('')
         // Return the new wallet details to the popup UI
         return walletManager.uiWalletState
@@ -214,11 +213,6 @@ export default defineBackground({
       .catch(async () => {
         browser.action.openPopup()
       })
-    /*
-    browser.runtime.onSuspend.addListener(() => {
-      console.log('browser.runtime.onSuspend triggered')
-    })
-    */
     /**
      *
      *  Function Definitions
@@ -241,8 +235,6 @@ export default defineBackground({
       instance: ExtensionInstance,
       signature: string,
     ) {
-      // sign the instanceId hash with our wallet key
-      //const signature = walletManager.signMessage(generated.instanceId)
       // send HTTP POST request with instance info to receive onboarding
       const result = await fetch(
         'https://rank.lotusia.org/api/v1/instance/register',
