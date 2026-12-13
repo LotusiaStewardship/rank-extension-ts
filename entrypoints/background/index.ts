@@ -7,9 +7,11 @@ import {
   instanceStore,
   type ExtensionInstance,
 } from '@/entrypoints/background/stores'
+import { voteLedgerStore } from '@/entrypoints/background/stores/vote-ledger'
 import {
   instanceMessaging,
   walletMessaging,
+  panelMessaging,
 } from '@/entrypoints/background/messaging'
 import { registerDashboardProtocol } from '@/entrypoints/background/modules/dashboard'
 import assert from 'assert'
@@ -167,6 +169,20 @@ export default defineBackground({
             `successfully cast ${sentiment} vote for ${platform}/${profileId}/${postId}`,
             txid,
           )
+          // record the user's own vote for the side panel: only the paid
+          // output is an own vote, and the ledger takes it only once the
+          // cast has returned its txid
+          if (sentiment === 'positive' || sentiment === 'negative') {
+            await voteLedgerStore.appendEntry({
+              postId: postId ?? '',
+              profileId,
+              direction: sentiment,
+              amountSats: Number(data.voteAmountXPI),
+              targetExcerpt: data.excerpt ?? '',
+              timestamp: new Date().toISOString(),
+              txid,
+            })
+          }
           return txid
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } catch (e: any) {
@@ -175,6 +191,13 @@ export default defineBackground({
         }
       },
     )
+    /**
+     * Read the own-vote ledger for the side panel
+     */
+    panelMessaging.onMessage('panel:getVoteLedger', ({ sender }) => {
+      validateMessageSender(sender.id)
+      return voteLedgerStore.getEntries()
+    })
     /**
      * Get the 20-byte P2PKH (scriptPayload) from the wallet manager
      */
