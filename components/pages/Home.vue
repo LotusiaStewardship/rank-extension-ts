@@ -195,8 +195,9 @@ async function createAuthorizationHeader(
   )
 }
 /**
- * Sign a payload string with the wallet signing key held by the background
- * wallet manager; the key itself never reaches the popup
+ * Sign a payload string with the wallet signing key: the WIF travels from
+ * the background over the extension's own channel, the signature is built
+ * here, and the key is never persisted in the popup
  * @param payload - The payload string to sign
  * @returns {Promise<string>} The signature
  */

@@ -9,8 +9,9 @@
  * the wallet signing key, and stores the resulting base64 `Authorization:`
  * header for reuse until the API rejects it again. The signing key is
  * injected as a function so this composition stays unit testable without
- * key material or messaging (ADR-0003: the key never leaves the wallet
- * surface, the popup included).
+ * key material or messaging. The signer this module receives fetches the
+ * WIF from the background over the extension's own channel and signs in
+ * the popup context; key material is never persisted here.
  */
 import { InstanceTools } from '@/entrypoints/background/modules/instance'
 import type { BlockDataSig } from '@/entrypoints/background/stores/instance'
