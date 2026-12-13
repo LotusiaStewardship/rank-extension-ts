@@ -1,13 +1,16 @@
 /**
- * Unit: voteLedgerStore, the own-vote ledger (DEV-629)
+ * Unit: voteLedgerStore, the own-vote ledger (DEV-629, DEV-660)
  *
- * The ledger records the user's own votes only, one entry per successful
- * cast, deduped by txid: a txid already recorded appends nothing. The side
- * panel reads the ledger whole.
+ * The ledger records the user's own votes only, one entry per post: a first
+ * cast appends, a re-cast on the same post replaces the entry in place with
+ * the latest values. A txid already recorded appends nothing: one transaction
+ * is one vote. The side panel reads the ledger whole, and the avatar badge
+ * derives a profile's reveal from it.
  */
 
 import { describe, it, expect } from 'vitest'
 import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
+import { avatarBadgeStateForProfile } from '@/utils/avatar-badge'
 
 // An in-memory stand-in for WXT storage, installed before the store module
 // loads: its module body destructures the auto-imported `storage` global at
@@ -58,7 +61,7 @@ describe('voteLedgerStore', () => {
   it('keeps cast order, oldest first', async () => {
     storedValues.clear()
     const first = entry({ txid: 'bb'.repeat(32) })
-    const second = entry({ txid: 'cc'.repeat(32) })
+    const second = entry({ postId: 'post-2', txid: 'cc'.repeat(32) })
     await voteLedgerStore.appendEntry(first)
     await voteLedgerStore.appendEntry(second)
     expect(await voteLedgerStore.getEntries()).toEqual([first, second])
@@ -75,12 +78,72 @@ describe('voteLedgerStore', () => {
     expect(recorded).toHaveLength(1)
   })
 
-  it('appends a different txid beside a recorded one', async () => {
+  it('merges a re-cast on the same post in place, taking the latest values', async () => {
+    storedValues.clear()
+    const first = entry({ direction: 'positive' })
+    await voteLedgerStore.appendEntry(first)
+    // A direction flip casts a new transaction: a new txid on the same post
+    const reCast = entry({
+      direction: 'negative',
+      amountSats: 20_000_000,
+      targetExcerpt: 'excerpt as shown when re-cast',
+      timestamp: '2026-12-13T09:30:00.000Z',
+      txid: 'bb'.repeat(32),
+    })
+    expect(await voteLedgerStore.appendEntry(reCast)).toBe(true)
+    const recorded = await voteLedgerStore.getEntries()
+    expect(recorded).toEqual([reCast])
+    expect(recorded).toHaveLength(1)
+  })
+
+  it('keeps a merged entry in its cast position among other posts', async () => {
+    storedValues.clear()
+    await voteLedgerStore.appendEntry(entry({ txid: 'aa'.repeat(32) }))
+    await voteLedgerStore.appendEntry(
+      entry({ postId: 'post-2', profileId: 'briony', txid: 'bb'.repeat(32) }),
+    )
+    const reCast = entry({
+      timestamp: '2026-12-13T10:00:00.000Z',
+      txid: 'cc'.repeat(32),
+    })
+    await voteLedgerStore.appendEntry(reCast)
+    expect(await voteLedgerStore.getEntries()).toEqual([
+      reCast,
+      entry({ postId: 'post-2', profileId: 'briony', txid: 'bb'.repeat(32) }),
+    ])
+  })
+
+  it('appends a cast on a second post beside a recorded one', async () => {
     storedValues.clear()
     const first = entry()
-    const second = entry({ txid: 'dd'.repeat(32), direction: 'negative' })
+    const second = entry({
+      postId: 'post-2',
+      txid: 'dd'.repeat(32),
+      direction: 'negative',
+    })
     await voteLedgerStore.appendEntry(first)
     expect(await voteLedgerStore.appendEntry(second)).toBe(true)
     expect(await voteLedgerStore.getEntries()).toEqual([first, second])
+  })
+
+  it('keeps every distinct profile revealed under a merged ledger', async () => {
+    storedValues.clear()
+    await voteLedgerStore.appendEntry(entry({ profileId: 'alice' }))
+    await voteLedgerStore.appendEntry(
+      entry({ postId: 'post-2', profileId: 'briony', txid: 'bb'.repeat(32) }),
+    )
+    // The re-cast replaces alice's entry, never removes it, so both
+    // profiles keep the badge's revealed state
+    await voteLedgerStore.appendEntry(
+      entry({
+        direction: 'negative',
+        timestamp: '2026-12-13T11:00:00.000Z',
+        txid: 'cc'.repeat(32),
+      }),
+    )
+    const ledger = await voteLedgerStore.getEntries()
+    expect(ledger).toHaveLength(2)
+    expect(avatarBadgeStateForProfile(ledger, 'alice')).toBe('revealed')
+    expect(avatarBadgeStateForProfile(ledger, 'briony')).toBe('revealed')
   })
 })

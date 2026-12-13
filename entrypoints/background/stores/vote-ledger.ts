@@ -1,15 +1,18 @@
 /**
  * The own-vote ledger (DEV-629)
  *
- * The user's own votes, and nothing else: one entry per successful vote
- * cast through the wallet, appended only after the cast returns a txid.
- * Vote-to-Reveal gates the whole extension, so every entry here is a vote
- * the wallet signed. The side panel reads this ledger to list the votes, and
- * the host avatar badge reads it to derive a profile's reveal.
+ * The user's own votes, and nothing else: one entry per post, recorded only
+ * after the cast returns a txid. Vote-to-Reveal gates the whole extension,
+ * so every entry here is a vote the wallet signed. The side panel reads this
+ * ledger to list the votes, and the host avatar badge reads it to derive a
+ * profile's reveal.
  *
- * Dedupe is by txid: the blockchain is the authority, so a txid already
- * in the ledger means the vote is already recorded, and a repeated append
- * for the same txid is a no-op rather than a second entry.
+ * One entry per post (DEV-660): a first cast on a post appends its entry; a
+ * re-cast on the same post (a direction flip, a different amount) replaces
+ * that entry in place with the latest values, so the panel lists one row per
+ * post. A txid already in the ledger is still a no-op: the blockchain is the
+ * authority, and one transaction is one vote, so a repeated append for the
+ * same txid never writes twice.
  *
  * Readers: the side panel lists the votes, and the host avatar badge derives
  * a profile's reveal from them. Both read through this store (or the storage
@@ -36,7 +39,7 @@ export type VoteLedgerEntry = {
   targetExcerpt: string
   /** When the vote was cast (ISO 8601). */
   timestamp: string
-  /** The vote transaction's txid; the ledger's dedupe key. */
+  /** The vote transaction's txid; a txid already recorded appends nothing. */
   txid: string
 }
 
@@ -71,10 +74,13 @@ class VoteLedgerStore {
     }
   }
   /**
-   * Append one own vote. A txid already in the ledger is a no-op (the
-   * blockchain is the authority, and one transaction is one vote).
+   * Record one own vote, one entry per post. A txid already in the ledger is
+   * a no-op (the blockchain is the authority, and one transaction is one
+   * vote). A different txid on an already-recorded post is a re-cast: the
+   * existing entry is replaced in place with the latest values, so the
+   * ledger keeps one entry per post. A new post appends at the end.
    * @param entry The vote to record
-   * @returns {Promise<boolean>} True when the entry was appended, false when the txid was already recorded or storage failed
+   * @returns {Promise<boolean>} True when the ledger changed (an append or an in-place update), false when the txid was already recorded or storage failed
    */
   async appendEntry(entry: VoteLedgerEntry): Promise<boolean> {
     try {
@@ -83,7 +89,16 @@ class VoteLedgerStore {
         console.log(`appendEntry: ${entry.txid} is already in the ledger`)
         return false
       }
-      await ledgerStorageItem.setValue([...entries, entry])
+      const existingIndex = entries.findIndex(
+        recorded => recorded.postId === entry.postId,
+      )
+      if (existingIndex === -1) {
+        await ledgerStorageItem.setValue([...entries, entry])
+        return true
+      }
+      const merged = [...entries]
+      merged[existingIndex] = entry
+      await ledgerStorageItem.setValue(merged)
       return true
     } catch (e) {
       console.error(`appendEntry: failed to record ${entry.txid}:`, e)

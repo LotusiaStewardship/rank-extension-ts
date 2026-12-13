@@ -14,7 +14,9 @@
  * disabled-until-valid rule and the About version; the Curation gate pins
  * the sub-fields' dependency on the hide toggle, the ratio sub-field's
  * dependency on the positive-vote exemption switch, and the Saved flash.
- * No copy may carry an em dash.
+ * The ready gate also pins the merged ledger's render (DEV-660): one row
+ * per post, reading the re-cast's latest values. No copy may carry an em
+ * dash.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -410,6 +412,38 @@ describe('OverviewPage renders ready', () => {
     )
     expect(el.textContent).toContain(memberSince)
     expect(el.textContent).toContain('100 XPI')
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('renders one row per post when the ledger holds a merged re-cast', async () => {
+    // The store merges a re-cast in place (DEV-660): the panel sees one
+    // entry per post, carrying the latest direction and amount
+    const fetchMock = vi.fn(fetchOk({ votesPositive: 24, votesNegative: 3 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const merged = entry({
+      direction: 'negative',
+      amountSats: 200_000_000,
+      timestamp: '2026-12-12T09:00:00.000Z',
+      txid: 'cc'.repeat(32),
+    })
+    const second = entry({ postId: 'post-2', txid: 'dd'.repeat(32) })
+    const el = await mountPage(OverviewPage, shellProvides([merged, second]))
+    await vi.waitFor(() => {
+      expect(el.querySelectorAll('[data-testid="ledger-row"]')).toHaveLength(2)
+    })
+    // The merged row reads the re-cast, not the first cast, and the own
+    // totals sum the two posts' latest amounts once each
+    expect(el.textContent).toContain('Flag')
+    expect(el.textContent).toContain('200 XPI')
+    expect(el.textContent).toContain('burned300XPI')
+    expect(el.textContent).toContain('Votes cast2')
+    // One aggregate request per post, never per historical cast
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const urls = fetchMock.mock.calls.map(
+      call => (call as unknown as [string])[0],
+    )
+    expect(urls.some(url => url.includes('/twitter/wren/post-1'))).toBe(true)
+    expect(urls.some(url => url.includes('/twitter/wren/post-2'))).toBe(true)
     expect(el.textContent).not.toContain('\u2014')
   })
 })
