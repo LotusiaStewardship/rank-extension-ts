@@ -1,14 +1,19 @@
 /**
- * Characterization: send fee and change semantics (DEV-556)
+ * Characterization: send fee and change semantics (DEV-556, gate DEV-630)
  *
- * Pins how v1 builds a plain Lotus send at 2 sat/byte: a payout output to
- * the recipient, a change output to the wallet, and the ADR 004 split
- * marker always last. The fee is estimated from the pre-marker size
- * (estimatedSize * 2) and absorbed by the change output; the marker's -2
- * value is excluded from the SDK's value sums. Inputs are picked first-fit
- * in UTXO-cache insertion order, stopping once inputAmount covers the
- * requested value; a tx too large has inputs popped until it fits
- * WALLET_MAX_TX_SIZE.
+ * Pins how the wallet builds a plain Lotus send at 2 sat/byte: a payout
+ * output to the recipient, a change output to the wallet, and the ADR 004
+ * split marker last — but only while the chain-anchor and split-marker
+ * rule is active (DEV-630): the pre-activation node rejects the marker's
+ * -2 output (bad-txns-vout-negative), so an inactive gate sends payout
+ * plus change with no marker at all. The change value is identical on
+ * both sides (the SDK computes it from the pre-marker estimate); only
+ * the -2 output rides the activation. The fee is estimated from the
+ * pre-marker size (estimatedSize * 2) and absorbed by the change output;
+ * the marker's -2 value is excluded from the SDK's value sums. Inputs
+ * are picked first-fit in UTXO-cache insertion order, stopping once
+ * inputAmount covers the requested value; a tx too large has inputs
+ * popped until it fits WALLET_MAX_TX_SIZE.
  *
  * Pinned sharp edges:
  * - a sub-dust change output is silently dropped by the SDK, so the
@@ -18,7 +23,8 @@
  *   only fires on >=.
  *
  * Reference: entrypoints/background/modules/wallet.ts (buildSendTxShape,
- * craftSendTx, needsUtxoConsolidation), utils/constants.ts
+ * craftSendTx, needsUtxoConsolidation), utils/chain-anchor.ts
+ * (chainAnchorRuleActive), utils/constants.ts
  */
 
 import { describe, it, expect, afterEach } from 'vitest'
@@ -40,6 +46,7 @@ type SendHelper = (
 type ShapeHelper = (
   outAddress: string,
   outValue: number,
+  includeSplitMarker?: boolean,
 ) => [SendTx, Array<{ txid: string; outIdx: number }>]
 
 afterEach(() => {
@@ -60,6 +67,21 @@ describe('buildSendTxShape (unsigned shape)', () => {
     expect(tx.outputs[2]!.script.toHex()).toBe(SPLIT_MARKER_SCRIPT_HEX)
     expect(tx.inputs.length).toBe(1)
     expect(spent).toEqual([{ txid: fixtureTxid(0), outIdx: 0 }])
+  })
+
+  it('includeSplitMarker=false drops the marker: the pre-activation shape', () => {
+    // The gate flag down (what craftSendTx passes while the split-marker
+    // rule is inactive): payout and change only, no -2 output anywhere,
+    // and the change value is unchanged from the marker shape (the SDK
+    // computes it from the pre-marker estimate either way).
+    const { wm, recipient } = managerWithUtxos([{ value: '2000000' }])
+    const build = helper<ShapeHelper>(wm, 'buildSendTxShape')
+    const [tx] = build(recipient, 1_000_000, false)
+    expect(tx.outputs.map(o => o.satoshis)).toEqual([1_000_000, 999_492])
+    expect(tx.estimatedSize).toBe(226)
+    expect(
+      tx.outputs.some(o => o.script.toHex() === SPLIT_MARKER_SCRIPT_HEX),
+    ).toBe(false)
   })
 
   it('the fee is absorbed by the change output (2 sat/byte estimate)', () => {
@@ -84,8 +106,9 @@ describe('input selection (first-fit over cache insertion order)', () => {
     const craftSendTx = helper<SendHelper>(wm, 'craftSendTx')
     const [tx, spent] = await craftSendTx(recipient, 1_000_000)
     expect(spent.length).toBe(2)
-    // 1.2M in, payout 1M, change carries the fee, marker last.
-    expect(tx.outputs.map(o => o.satoshis)).toEqual([1_000_000, 199_196, -2])
+    // 1.2M in, payout 1M, change carries the fee. The fixture pins the
+    // gate inactive (pre-activation), so no marker rides the send.
+    expect(tx.outputs.map(o => o.satoshis)).toEqual([1_000_000, 199_196])
     expect(tx.verify()).toBe(true)
   })
 
@@ -120,8 +143,46 @@ describe('fee absorption and the dust edge', () => {
     const [tx] = await craftSendTx(recipient, 50)
     // 1000 sats in, payout 50: the ~520-sat estimated fee would leave a
     // 430-sat change output, below the 546-sat dust limit, so the SDK
-    // drops change entirely and the serialized fee is the remainder.
+    // drops change entirely and the serialized fee is the remainder. The
+    // inactive gate adds no marker, so the payout is the only output.
+    expect(tx.outputs.map(o => o.satoshis)).toEqual([50])
+    expect(tx.verify()).toBe(true)
+  })
+
+  it('the dropped-change edge holds with the marker too (post-activation)', async () => {
+    const { wm, recipient } = managerWithUtxos([{ value: '1000' }])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
+    const craftSendTx = helper<SendHelper>(wm, 'craftSendTx')
+    const [tx] = await craftSendTx(recipient, 50)
     expect(tx.outputs.map(o => o.satoshis)).toEqual([50, -2])
+    expect(tx.outputs.at(-1)!.script.toHex()).toBe(SPLIT_MARKER_SCRIPT_HEX)
+    expect(tx.verify()).toBe(true)
+  })
+})
+
+describe('the split-marker activation gate (DEV-630)', () => {
+  it('pre-activation: no marker output, change last, verify passes', async () => {
+    // The fixture's override pins the gate inactive, which is what the
+    // live wallet resolves to while the split-marker activation instant
+    // is in the future: the node would reject the -2 output with
+    // bad-txns-vout-negative, so the send carries none.
+    const { wm, recipient } = managerWithUtxos([{ value: '2000000' }])
+    const craftSendTx = helper<SendHelper>(wm, 'craftSendTx')
+    const [tx] = await craftSendTx(recipient, 1_000_000)
+    expect(tx.outputs.map(o => o.satoshis)).toEqual([1_000_000, 999_492])
+    expect(
+      tx.outputs.some(o => o.script.toHex() === SPLIT_MARKER_SCRIPT_HEX),
+    ).toBe(false)
+    expect(tx.verify()).toBe(true)
+  })
+
+  it('post-activation: the marker is the last output and verify passes', async () => {
+    const { wm, recipient } = managerWithUtxos([{ value: '2000000' }])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
+    const craftSendTx = helper<SendHelper>(wm, 'craftSendTx')
+    const [tx] = await craftSendTx(recipient, 1_000_000)
+    expect(tx.outputs.map(o => o.satoshis)).toEqual([1_000_000, 999_492, -2])
+    expect(tx.outputs.at(-1)!.script.toHex()).toBe(SPLIT_MARKER_SCRIPT_HEX)
     expect(tx.verify()).toBe(true)
   })
 })

@@ -1,14 +1,17 @@
 /**
- * Characterization: UTXO consolidation chunking (DEV-556)
+ * Characterization: UTXO consolidation chunking (DEV-556, gate DEV-630)
  *
- * Pins how v1 defragments the wallet: it gathers every SPENDABLE UTXO
- * whose value is at or below RANK_OUTPUT_MIN_VALUE (100 XPI), splits them
- * into chunks of at most WALLET_MAX_TX_INPUTS (600), and for each chunk
- * builds a self-send whose output value is totalValue minus a 2 sat/byte
- * estimate over the chunk shape (marker included). A chunk whose total
- * cannot cover its own fee is skipped silently; above-threshold and
- * immature coinbase UTXOs are never gathered; the split marker closes
- * every chunk; each chunk is verified before broadcast.
+ * Pins how the wallet defragments: it gathers every SPENDABLE UTXO whose
+ * value is at or below RANK_OUTPUT_MIN_VALUE (100 XPI), splits them into
+ * chunks of at most WALLET_MAX_TX_INPUTS (600), and for each chunk builds
+ * a self-send whose output value is totalValue minus a 2 sat/byte
+ * estimate over the chunk shape (a dummy marker always rides the
+ * estimate, so the fee stays on the safe over-side of the activation
+ * boundary). A chunk whose total cannot cover its own fee is skipped
+ * silently; above-threshold and immature coinbase UTXOs are never
+ * gathered; the split marker closes every chunk only while the
+ * chain-anchor rule is active (DEV-630: the node rejects the -2 output
+ * pre-activation); each chunk is verified before broadcast.
  *
  * Reference: entrypoints/background/modules/wallet.ts (consolidateUtxos)
  */
@@ -75,10 +78,13 @@ describe('consolidateUtxos chunking', () => {
     expect(records.length).toBe(2)
     expect(records[0]!.inputs).toBe(600)
     expect(records[1]!.inputs).toBe(1)
-    // Each chunk closes with the split marker; the self-send absorbs the
-    // chunk's own fee (500*600 = 300000 in, 122240 back, fee 177760).
-    expect(records[0]!.outputValues).toEqual([122_240, -2])
-    expect(records[1]!.outputValues).toEqual([48, -2])
+    // The fixture pins the gate inactive (DEV-630), so no marker closes
+    // either chunk; the self-send absorbs the chunk's own fee, still
+    // budgeted from the marker-inclusive estimate (500*600 = 300000 in,
+    // 122240 back, fee 177760 — the marker's 34 bytes become fee
+    // headroom).
+    expect(records[0]!.outputValues).toEqual([122_240])
+    expect(records[1]!.outputValues).toEqual([48])
     expect(txids).toEqual(['broadcast-1', 'broadcast-2'])
     expect(spentInputs.length).toBe(601)
   })
@@ -121,6 +127,27 @@ describe('consolidateUtxos chunking', () => {
     const consolidate = helper<Consolidate>(wm, 'consolidateUtxos')
     const { txids, spentInputs } = await consolidate()
     // Only the two sub-threshold, mature, non-coinbase UTXOs enter.
+    expect(records.length).toBe(1)
+    expect(records[0]!.inputs).toBe(2)
+    expect(records[0]!.outputValues).toEqual([152])
+    expect(txids).toEqual(['broadcast-1'])
+    expect(spentInputs.length).toBe(2)
+  })
+
+  it('post-activation: every chunk closes with the split marker (DEV-630)', async () => {
+    const { wm } = managerWithUtxos([
+      { value: '500' },
+      { value: '400' },
+      { value: String(RANK_OUTPUT_MIN_VALUE + 5) },
+      { value: '300', isCoinbase: true, height: 140 },
+    ])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
+    const records = recordBroadcasts(wm)
+    const consolidate = helper<Consolidate>(wm, 'consolidateUtxos')
+    const { txids, spentInputs } = await consolidate()
+    // Same chunk, same fee budget (the dummy marker always rides the
+    // estimate), and now the real marker closes the chunk: the output
+    // value is identical to the inactive pin.
     expect(records.length).toBe(1)
     expect(records[0]!.inputs).toBe(2)
     expect(records[0]!.outputValues).toEqual([152, -2])
