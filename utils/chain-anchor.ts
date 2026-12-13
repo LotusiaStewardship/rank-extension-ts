@@ -4,10 +4,11 @@
  * (The rules were specified as ADR 004; this module is named for the
  * mechanisms — chain anchor, fork id, split marker — not the spec.)
  *
- * The split marker is appended to every send unconditionally: a marker
- * transaction is valid on both sides of the activation boundary (verified
- * on DEV-450/456), so the extension emits it from the first release on
- * the 0.5.0 SDK.
+ * The split marker is appended to a send only while the chain-anchor
+ * rule is active (DEV-630): the pre-activation node rejects the
+ * marker's negative-value output outright (bad-txns-vout-negative),
+ * overturning the DEV-450/456 both-sides finding, so the wallet gates
+ * the marker on the same instant this module resolves for the anchor.
  *
  * The signatures are different: an anchored signature (and a fork-id-pinned
  * one) fails before its rule activates and an unanchored one fails after,
@@ -235,7 +236,8 @@ async function gateActive(
 /**
  * Whether the chain-anchor rules are active for the network: the node's
  * median time past has reached the split-marker activation instant. Send
- * paths commit the chain anchor only while this is true.
+ * paths commit the chain anchor and append the split marker only while
+ * this is true (the marker gate, DEV-630).
  */
 export async function chainAnchorRuleActive(
   network: ChainAnchorNetwork = 'mainnet',
