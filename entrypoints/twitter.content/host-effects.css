@@ -62,16 +62,15 @@
 
 /** Blurred post palette, declared on the rule that consumes it. The blurred element is the
  * timeline cell wrapper on the logged-in app and the article itself on guest pages; both
- * consume the same background token. */
-@media (prefers-color-scheme: dark) {
-  .blurred {
-    --rank-blurred-background-color: black;
-  }
+ * consume the same background token. The token follows X's rendered theme through
+ * `data-rank-theme`, the same pairing the avatar halo uses: the base rule carries the
+ * light value and the dark attribute overrides, so light, dim, and lights out all get
+ * the pairing the model drew for that surface. */
+.blurred {
+  --rank-blurred-background-color: white;
 }
-@media (prefers-color-scheme: light) {
-  .blurred {
-    --rank-blurred-background-color: white;
-  }
+[data-rank-theme='dark'] .blurred {
+  --rank-blurred-background-color: black;
 }
 
 /** Hide posts */

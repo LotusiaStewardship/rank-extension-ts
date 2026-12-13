@@ -145,6 +145,17 @@ describe('badge stylesheet contract', () => {
     expect(HOST_EFFECTS_CSS.match(/--rank-badge-halo:/g)).toHaveLength(2)
   })
 
+  it('reads the rendered X theme for the blurred background, not the OS scheme', () => {
+    // The blurred post's palette pairs with the same attribute the halo
+    // uses: light base, dark override, two declarations
+    expect(HOST_EFFECTS_CSS).toContain(`[${HOST_THEME_ATTRIBUTE}='dark'] .blurred`)
+    expect(HOST_EFFECTS_CSS).toContain('--rank-blurred-background-color: white')
+    expect(HOST_EFFECTS_CSS).toContain('--rank-blurred-background-color: black')
+    expect(HOST_EFFECTS_CSS.match(/--rank-blurred-background-color:/g)).toHaveLength(2)
+    // The sheet's theming is fully attribute-keyed: no OS scheme media query remains
+    expect(HOST_EFFECTS_CSS).not.toContain('prefers-color-scheme')
+  })
+
   it('hides the dot by default, so a bare badge class renders nothing', () => {
     expect(HOST_EFFECTS_CSS).toMatch(
       /\.avatar-reputation::after,\s*\.popup-avatar-reputation::after[^{]*\{\s*display: none;/,
