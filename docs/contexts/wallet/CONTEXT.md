@@ -49,8 +49,10 @@ sees key material or signs anything.
 2. **One address in v1.** Derivation is fixed at address index 0; a
    future multi-address wallet is a reviewed change to the pinned
    vectors, not a cleanup.
-3. **The split marker closes every send-shaped transaction.** Its -2
-   value is never a payment and never enters a balance.
+3. **The split marker closes every send-shaped transaction while the
+   split-marker rule is active.** Before activation the wallet omits it,
+   because the node rejects the -2 output; once active it is the last
+   output. Its -2 value is never a payment and never enters a balance.
 4. **Amounts crossing the boundary are decimal satoshi strings**, parsed
    with `BigInt`. Inside crafting, numbers are used only where the SDK
    requires them.
