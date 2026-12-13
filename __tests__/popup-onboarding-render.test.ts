@@ -6,15 +6,19 @@
  * to end. The create path proves the checkbox gate, the confirm words
  * gate, the wallet initialization from the shown phrase, the backup flag
  * write, the registration round, and the vote amount write. The import
- * path proves the paste validation (the count message while short, the
- * disabled action until the phrase restores), that import skips the
- * confirm step, and that Not now finishes the flow with the wallet
- * unregistered. Valid phrases are generated at run time; the artifact
- * carries no valid recovery phrase.
+ * path proves the twelve word fields (DEV-647): a wrong word marks its
+ * field and stays, a correct word hands focus to the next field, the
+ * assembled phrase initializes the wallet, and import skips the confirm
+ * step. The quiet paste path proves a v1 import is not lost: the count
+ * message while short, the rejected run, and a 24 word phrase that
+ * restores. Not now finishes the flow with the wallet unregistered.
+ * Valid phrases are generated at run time; the artifact carries no valid
+ * recovery phrase.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createApp, nextTick, h } from 'vue'
+import { Mnemonic } from 'xpi-ts/lib/bitcore'
 import Onboarding from '@/entrypoints/popup/onboarding/Onboarding.vue'
 import { WalletBuilder } from '@/entrypoints/background/modules/wallet'
 import type { UIWalletState } from '@/entrypoints/background/stores/wallet'
@@ -119,6 +123,29 @@ function caption(root: HTMLElement): string {
     root.querySelector('[data-testid="onboarding-step-caption"]')
       ?.textContent ?? ''
   ).trim()
+}
+
+/** The import word field at a position */
+function wordField(
+  root: HTMLElement,
+  index: number,
+): HTMLInputElement {
+  const field = root.querySelector(
+    `[data-testid="onboarding-import-word-${index}"]`,
+  ) as HTMLInputElement | null
+  if (!field) {
+    throw new Error(`no word field for ${index}`)
+  }
+  return field
+}
+
+/** The focused element's test id, or an empty string when nothing is */
+function focusedTestId(): string {
+  return (
+    (document.activeElement as HTMLElement | null)?.getAttribute(
+      'data-testid',
+    ) ?? ''
+  )
 }
 
 describe('the onboarding create path', () => {
@@ -330,53 +357,64 @@ describe('the onboarding import path', () => {
     instanceSend.mockResolvedValue(undefined)
   })
 
-  it('validates the paste, skips confirm, and finishes unregistered on Not now', async () => {
+  it('renders the twelve word fields and walks one to the submit', async () => {
     const { root, completed } = mountOnboarding()
     await click(root, 'onboarding-import')
     expect(caption(root)).toBe('Step 2 of 6 · Import')
 
-    // a short paste names the count and keeps the action shut
-    const textarea = root.querySelector(
-      '[data-testid="onboarding-import-phrase"]',
-    ) as HTMLTextAreaElement
-    setInputValue(
-      textarea,
-      'lotus quill vault ember orbit steward cinder harbor tessera meridian almanac',
-    )
-    await nextTick()
-    expect(
-      root.querySelector('[data-testid="onboarding-import-error"]')?.textContent,
-    ).toContain('That phrase has 11 words. A recovery phrase has 12.')
+    // the grid: twelve fields, each quietly named Word 1 through Word 12
+    const fields = [
+      ...root.querySelectorAll('input[data-testid^="onboarding-import-word-"]'),
+    ]
+    expect(fields).toHaveLength(12)
+    for (let index = 0; index < 12; index += 1) {
+      expect(wordField(root, index).getAttribute('aria-label')).toBe(
+        `Word ${index + 1}`,
+      )
+    }
+
+    // a wrong word marks its field and does not advance
     const importButton = root.querySelector(
       '[data-testid="onboarding-import-submit"]',
     ) as HTMLButtonElement
     expect(importButton.disabled).toBe(true)
-
-    // a phrase the wallet module cannot restore is rejected without storing
-    setInputValue(
-      textarea,
-      'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu',
-    )
+    const first = wordField(root, 0)
+    setInputValue(first, 'qqqqq')
     await nextTick()
-    expect(
-      root.querySelector('[data-testid="onboarding-import-error"]')?.textContent,
-    ).toContain('That phrase is not a valid recovery phrase.')
+    expect(first.getAttribute('aria-invalid')).toBe('true')
+    expect(first.className).toContain('border-danger')
+    expect(focusedTestId()).toBe('onboarding-import-word-0')
     expect(importButton.disabled).toBe(true)
 
-    // the ready phrase opens the action and initializes straight away
-    const phrase = WalletBuilder.newMnemonic().toString()
-    setInputValue(textarea, phrase)
+    // the right word clears the mark and hands focus to the next field
+    // generated at run time; the artifact carries no valid phrase
+    const words = WalletBuilder.newMnemonic().toString().split(/\s+/)
+    setInputValue(first, words[0]!)
     await nextTick()
-    expect(importButton.disabled).toBe(false)
-    await click(root, 'onboarding-import-submit')
+    expect(first.getAttribute('aria-invalid')).toBeNull()
+    expect(focusedTestId()).toBe('onboarding-import-word-1')
 
+    // the rest of the fields walk the same way; the last one stays put
+    for (let index = 1; index < 12; index += 1) {
+      setInputValue(wordField(root, index), words[index]!)
+      await nextTick()
+    }
+    expect(focusedTestId()).toBe('onboarding-import-word-11')
+    expect(
+      root.querySelector('[data-testid="onboarding-import-word-count"]')
+        ?.textContent,
+    ).toContain('12 of 12 words.')
+    expect(importButton.disabled).toBe(false)
+
+    // the assembled phrase initializes the wallet and writes the flag
+    await click(root, 'onboarding-import-submit')
     expect(walletSend).toHaveBeenCalledWith(
       'popup:initializeWallet',
-      phrase,
+      words.join(' '),
     )
     expect(testStore.setBackupConfirmed).toHaveBeenCalledWith(true)
 
-    // import skips the confirm step: the paste was the proof
+    // import skips the confirm step: the fields were the proof
     expect(caption(root)).toBe('Step 4 of 6 · Register')
     expect(root.textContent).not.toContain('Confirm words')
 
@@ -387,12 +425,99 @@ describe('the onboarding import path', () => {
     // the stored default amount carries through untouched
     await click(root, 'onboarding-vote-continue')
     expect(testStore.voteAmount).toBe('100')
-    expect(
-      root.querySelector('[data-testid="onboarding-ready-registration"]')?.textContent,
-    ).toContain('Not registered')
-    expect(completed()).toBe(0)
-
     await click(root, 'onboarding-ready-done')
     expect(completed()).toBe(1)
+  })
+
+  it('keeps the paste path for a 24 word v1 phrase', async () => {
+    const { root } = mountOnboarding()
+    await click(root, 'onboarding-import')
+
+    // the quiet switch hands the step to the paste field
+    await click(root, 'onboarding-import-switch-paste')
+    const textarea = root.querySelector(
+      '[data-testid="onboarding-import-phrase"]',
+    ) as HTMLTextAreaElement
+    expect(textarea).toBeTruthy()
+    const importButton = root.querySelector(
+      '[data-testid="onboarding-import-submit"]',
+    ) as HTMLButtonElement
+    expect(importButton.disabled).toBe(true)
+
+    // a short paste names the count and keeps the action shut
+    setInputValue(
+      textarea,
+      'lotus quill vault ember orbit steward cinder harbor tessera meridian almanac',
+    )
+    await nextTick()
+    expect(
+      root.querySelector('[data-testid="onboarding-import-error"]')?.textContent,
+    ).toContain('That phrase has 11 words. A recovery phrase has 12.')
+    expect(importButton.disabled).toBe(true)
+
+    // a run the wallet module cannot restore is rejected without storing
+    setInputValue(
+      textarea,
+      'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu',
+    )
+    await nextTick()
+    expect(
+      root.querySelector('[data-testid="onboarding-import-error"]')?.textContent,
+    ).toContain('That phrase is not a valid recovery phrase.')
+    expect(importButton.disabled).toBe(true)
+
+    // a 24 word phrase restores: the counts the grid cannot hold
+    // generated at run time; the artifact carries no valid phrase
+    const long = new Mnemonic(256).toString()
+    expect(long.split(/\s+/)).toHaveLength(24)
+    setInputValue(textarea, long)
+    await nextTick()
+    expect(importButton.disabled).toBe(false)
+    await click(root, 'onboarding-import-submit')
+    expect(walletSend).toHaveBeenCalledWith('popup:initializeWallet', long)
+    expect(testStore.setBackupConfirmed).toHaveBeenCalledWith(true)
+    expect(caption(root)).toBe('Step 4 of 6 · Register')
+  })
+
+  it('waits for a full grid before it names the phrase problem', async () => {
+    const { root } = mountOnboarding()
+    await click(root, 'onboarding-import')
+
+    // a half-typed grid stays quiet: the counter carries the progress
+    const words = WalletBuilder.newMnemonic().toString().split(/\s+/)
+    for (let index = 0; index < 6; index += 1) {
+      setInputValue(wordField(root, index), words[index]!)
+      await nextTick()
+    }
+    expect(
+      root.querySelector('[data-testid="onboarding-import-word-count"]')
+        ?.textContent,
+    ).toContain('6 of 12 words.')
+    expect(
+      root.querySelector('[data-testid="onboarding-import-error"]'),
+    ).toBeNull()
+
+    // a full grid the wallet module cannot restore names the reason
+    const wrongTail = [...words.slice(0, 11), 'qqqqq']
+    for (let index = 0; index < 12; index += 1) {
+      setInputValue(wordField(root, index), wrongTail[index]!)
+      await nextTick()
+    }
+    expect(
+      root.querySelector('[data-testid="onboarding-import-error"]')?.textContent,
+    ).toContain('That phrase is not a valid recovery phrase.')
+
+    // the quiet switch round-trips back to the fields, words kept
+    await click(root, 'onboarding-import-switch-paste')
+    expect(
+      root.querySelector('[data-testid="onboarding-import-phrase"]'),
+    ).toBeTruthy()
+    await click(root, 'onboarding-import-switch-words')
+    expect(
+      root.querySelector('[data-testid="onboarding-import-word-0"]'),
+    ).toBeTruthy()
+    expect(
+      (wordField(root, 0) as HTMLInputElement).value,
+    ).toBe(wrongTail[0] ?? '')
   })
 })

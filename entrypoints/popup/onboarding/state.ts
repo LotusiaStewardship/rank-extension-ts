@@ -9,9 +9,16 @@
  * `entrypoints/popup/onboarding/Onboarding.vue`. The import rule matches
  * the popup's own Settings rule (v1 `validateSeedPhrase`): a BIP39
  * mnemonic the wallet module accepts, within the supported word count.
+ * The import step asks for the twelve words one field at a time
+ * (DEV-647, patterned on lotus-web-wallet's restore modal); each word is
+ * checked against the BIP39 English wordlist the wallet module itself
+ * carries, and the assembled phrase still goes through
+ * `evaluateImportPhrase`, so the phrase rule is written once. A paste
+ * path stays beside the grid for 15, 18, 21, and 24 word phrases.
  * Registration reuses the one opt-in path the Settings page uses; voting
  * works either way, so registration is never a gate.
  */
+import { english } from 'xpi-ts/lib/bitcore/mnemonic/words/english'
 import { WALLET_BIP39_MIN_WORDS, WALLET_BIP39_MAX_WORDS } from '@/utils/constants'
 import { WalletBuilder } from '@/entrypoints/background/modules/wallet'
 import { isValidVoteAmountXPI } from '@/components/settings/panel-validation'
@@ -41,6 +48,9 @@ export type ImportEvaluation = {
   phrase?: string
 }
 
+/** One word field's verdict: untouched, not a wordlist word, or a word */
+export type ImportWordVerdict = 'idle' | 'error' | 'ok'
+
 /** The deps the registration round needs; injected so tests run without messaging */
 export type RegistrationDeps = {
   /** Read the mined instance id */
@@ -60,6 +70,8 @@ export type RegistrationDeps = {
 export const ONBOARDING_STEP_TOTAL = 6
 /** The vote amount presets the onboarding offers (mockup frame 11) */
 export const VOTE_AMOUNT_PRESETS = ['10', '100', '500'] as const
+/** The word fields the import grid asks for; longer phrases use the paste path */
+export const IMPORT_WORD_SLOTS = 12
 
 /**
  * View computed properties
@@ -286,6 +298,52 @@ export const evaluateImportPhrase = (raw: string): ImportEvaluation => {
   }
   return { status: 'ready', phrase }
 }
+
+/** The BIP39 English wordlist the wallet module itself carries, as a set */
+const ENGLISH_WORDS: ReadonlySet<string> = new Set(english)
+
+/**
+ * Normalize one typed word the way the wordlist spells it: trimmed and
+ * lowercased, so `Zoo ` and `zoo` meet the same check
+ * @param word - The word as typed
+ * @returns {string} The normalized word
+ */
+export const normalizeSeedWord = (word: string): string =>
+  word.trim().toLowerCase()
+
+/**
+ * True when a word is in the BIP39 English wordlist. This is the per
+ * field half of the import check; the phrase half stays in
+ * `evaluateImportPhrase`, so the mnemonic rule is written once.
+ * @param word - The word as typed
+ * @returns {boolean} Whether the wordlist carries the word
+ */
+export const isValidEnglishWord = (word: string): boolean =>
+  ENGLISH_WORDS.has(normalizeSeedWord(word))
+
+/**
+ * Evaluate one import word field: untouched while empty, then a verdict.
+ * A verdict of `ok` is what lets the field hand focus to the next one; a
+ * verdict of `error` only marks the field and never advances.
+ * @param typed - The field's contents
+ * @returns {'idle' | 'error' | 'ok'} The field's verdict
+ */
+export const evaluateImportWord = (typed: string): ImportWordVerdict => {
+  const word = normalizeSeedWord(typed)
+  if (word.length === 0) {
+    return 'idle'
+  }
+  return ENGLISH_WORDS.has(word) ? 'ok' : 'error'
+}
+
+/**
+ * Assemble the twelve word fields into the phrase the existing rule
+ * evaluates, in order, normalized
+ * @param words - The fields' contents, in order
+ * @returns {string} The single-spaced phrase
+ */
+export const phraseFromImportWords = (words: string[]): string =>
+  words.map(normalizeSeedWord).join(' ')
 
 /**
  * The registration round the Register step runs: sign the mined instance

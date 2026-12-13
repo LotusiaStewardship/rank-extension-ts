@@ -13,13 +13,18 @@
 import { describe, it, expect, vi } from 'vitest'
 import { WalletBuilder } from '@/entrypoints/background/modules/wallet'
 import {
+  IMPORT_WORD_SLOTS,
   ONBOARDING_STEP_TOTAL,
   confirmErrorLine,
   confirmTitle,
   confirmWordsMatch,
   evaluateConfirmInput,
   evaluateImportPhrase,
+  evaluateImportWord,
+  isValidEnglishWord,
+  normalizeSeedWord,
   normalizedVoteAmount,
+  phraseFromImportWords,
   pickConfirmPositions,
   resolveStartSurface,
   seedWordOrdinal,
@@ -208,6 +213,61 @@ describe('evaluateImportPhrase', () => {
     const evaluation = evaluateImportPhrase(`  ${phrase}  `)
     expect(evaluation.status).toBe('ready')
     expect(evaluation.phrase).toBe(phrase)
+  })
+})
+
+describe('the import word fields (DEV-647)', () => {
+  it('asks for twelve fields', () => {
+    expect(IMPORT_WORD_SLOTS).toBe(12)
+  })
+
+  it('normalizes a word the way the wordlist spells it', () => {
+    expect(normalizeSeedWord('  Zoo ')).toBe('zoo')
+    expect(normalizeSeedWord('ABANDON')).toBe('abandon')
+  })
+
+  it('accepts the words a generated phrase is made of', () => {
+    // generated at run time; the artifact carries no valid phrase
+    const words = seedWords(WalletBuilder.newMnemonic().toString())
+    expect(words).toHaveLength(12)
+    for (const word of words) {
+      expect(isValidEnglishWord(word)).toBe(true)
+      expect(evaluateImportWord(word)).toBe('ok')
+    }
+  })
+
+  it('rejects a word the wordlist does not carry', () => {
+    expect(evaluateImportWord('qqqqq')).toBe('error')
+    expect(evaluateImportWord('not a word')).toBe('error')
+    expect(isValidEnglishWord('qqqqq')).toBe(false)
+  })
+
+  it('accepts a wordlist word regardless of case or padding', () => {
+    // `abandon` and `zoo` pin the wordlist ends the BIP39 spec fixes
+    expect(evaluateImportWord(' abandon ')).toBe('ok')
+    expect(evaluateImportWord('ZOO')).toBe('ok')
+    expect(isValidEnglishWord(' Zoo ')).toBe(true)
+  })
+
+  it('leaves an empty field idle instead of marking it', () => {
+    expect(evaluateImportWord('')).toBe('idle')
+    expect(evaluateImportWord('   ')).toBe('idle')
+  })
+
+  it('assembles the fields into the phrase the existing rule evaluates', () => {
+    const words = seedWords(WalletBuilder.newMnemonic().toString())
+    expect(phraseFromImportWords(words)).toBe(words.join(' '))
+    expect(
+      phraseFromImportWords([`  ${words[0]!.toUpperCase()} `, words[1]!]),
+    ).toBe(`${words[0]} ${words[1]}`)
+    expect(phraseFromImportWords([])).toBe('')
+  })
+
+  it('keeps the assembled phrase on the one validation path', () => {
+    const words = seedWords(WalletBuilder.newMnemonic().toString())
+    const evaluation = evaluateImportPhrase(phraseFromImportWords(words))
+    expect(evaluation.status).toBe('ready')
+    expect(evaluation.phrase).toBe(words.join(' '))
   })
 })
 
