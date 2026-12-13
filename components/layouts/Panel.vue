@@ -1,31 +1,45 @@
 <script setup lang="ts">
 /**
- * The side panel shell (DEV-631): LAppShell's responsive behavior is the
- * shell, and the nav stays the horizontal strip at the panel's widths (400
- * and 600), below the shell's md breakpoint; no sidebar. Four destinations,
- * Overview first: Overview, Wallet, Curation, Settings. The shell owns the
- * whole-panel reads, the own-vote ledger, the wallet state, registration,
- * and the vote amount, and provides the ledger and the wallet state to the
- * pages; each page loads only what it alone needs. The whole-panel notices
- * (DEV-648), the unregistered notice and the low-balance notice, stand in
- * the band the shell anchors above the nav, on the shell's own reads.
+ * The side panel shell (DEV-650): the mockup's 58/42 composition, drawn
+ * locally because the mockup names the published LAppShell a design-model
+ * gap and composes its own grid (extension-index.html, frames 13-21). One
+ * 58px topbar carries the wordmark lockup GlanceHeader already renders,
+ * the net dot with its mono Mainnet label, and the stacked mono account
+ * block; a 42px nav lays the four destinations out at equal widths with
+ * the 2px underline on the active page; the page fills the rest. No
+ * footer band. The nav stays horizontal at the panel's widths (400 and
+ * 600); no sidebar (standing W8 ruling).
+ *
+ * The shell owns the whole-panel reads, the own-vote ledger, the wallet
+ * state, registration, and the vote amount, and provides the ledger and
+ * the wallet state to the pages; each page loads only what it alone
+ * needs. The whole-panel notices (DEV-648), the unregistered notice and
+ * the low-balance notice, stand in the band anchored between the topbar
+ * and the nav, on the shell's own reads. The page region restates the
+ * dense scope the published shell carried, so the pages' density reads
+ * stay what they were.
  *
  * Vue components
  */
+import { LInlineNotice, type AppShellNavItem } from '@lotusia/ui'
 import {
-  LAppShell,
-  LContainer,
-  LInlineNotice,
-  type AppShellNavItem,
-} from '@lotusia/ui'
-import { computed, markRaw, onBeforeUnmount, onMounted, provide, shallowRef } from 'vue'
+  computed,
+  markRaw,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  shallowRef,
+} from 'vue'
 import type { Component } from 'vue'
 /** Types */
 import type { Unwatch } from 'wxt/utils/storage'
 import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
 import type { UIWalletState } from '@/entrypoints/background/stores/wallet'
 /** Modules */
-import { panelMessaging, walletMessaging } from '@/entrypoints/background/messaging'
+import {
+  panelMessaging,
+  walletMessaging,
+} from '@/entrypoints/background/messaging'
 import { instanceStore } from '@/entrypoints/background/stores/instance'
 import { settingsStore } from '@/entrypoints/background/stores/settings'
 import { walletStore } from '@/entrypoints/background/stores/wallet'
@@ -34,7 +48,6 @@ import OverviewPage from '@/components/pages/panel/OverviewPage.vue'
 import WalletPage from '@/components/pages/panel/WalletPage.vue'
 import CurationPage from '@/components/pages/panel/CurationPage.vue'
 import SettingsPage from '@/components/pages/panel/SettingsPage.vue'
-import logoUrl from '~/assets/Lotusia-Logo.png'
 /**
  * Local types
  */
@@ -204,12 +217,52 @@ provide('panel-refresh-wallet', refreshWallet)
   Vue template
 -->
 <template>
-  <!-- The frame holds the viewport minimum so the shell fills exactly the
-       space below the band; the shell never scrolls a short page by the
-       band's height. -->
+  <!-- The frame owns the viewport minimum: the chrome rows keep their fixed
+       heights and the page region scrolls beneath them, the way the mockup's
+       grid scrolls only its main row. -->
   <div class="flex min-h-dvh flex-col bg-surface text-content">
+    <!-- The 58px topbar (DEV-650): the wordmark lockup GlanceHeader carries,
+         the net dot with its mono Mainnet label, and the stacked mono
+         account block, right-aligned -->
+    <header
+      data-testid="panel-topbar"
+      class="flex h-[58px] shrink-0 items-center justify-between gap-2.5 border-b border-border px-3.5"
+    >
+      <div class="flex min-w-0 items-baseline gap-[7px]">
+        <span
+          class="font-serif text-lg font-semibold leading-none tracking-tight"
+        >
+          Lotusia
+        </span>
+        <span
+          class="font-mono text-xs font-medium uppercase leading-none tracking-[0.13em] text-content-subtle"
+        >
+          RANK
+        </span>
+      </div>
+      <div
+        class="flex items-center gap-[5px] font-mono text-xs leading-none text-content-muted whitespace-nowrap"
+      >
+        <span
+          class="size-1.5 rounded-full bg-success"
+          aria-hidden="true"
+        ></span>
+        Mainnet
+      </div>
+      <div v-if="walletState" class="grid gap-px text-right">
+        <span
+          data-numeric
+          class="font-mono text-xs font-medium leading-[1.2] tabular-nums"
+        >
+          {{ formatXPI(walletState.balance.total) }} XPI
+        </span>
+        <span class="font-mono text-xs leading-[1.2] text-content-subtle">
+          {{ shortAddress(walletState.address) }}
+        </span>
+      </div>
+    </header>
     <!-- The notice band (DEV-648): the whole-panel notices, anchored above
-         the nav, the placement the site's announcement bands use -->
+         the nav, below the topbar, the placement the mockup's frames draw -->
     <div
       v-if="showNoticeBand"
       class="flex flex-col gap-2 px-5 py-[var(--density-row-py)]"
@@ -223,7 +276,9 @@ provide('panel-refresh-wallet', refreshWallet)
         claim="Register to join the news bulletin, engagement rewards, and the onboarding fund."
       >
         <template #cta>
-          <a class="l-inline-notice__cta" href="#settings">Register in Settings</a>
+          <a class="l-inline-notice__cta" href="#settings"
+            >Register in Settings</a
+          >
         </template>
       </LInlineNotice>
       <LInlineNotice
@@ -234,46 +289,50 @@ provide('panel-refresh-wallet', refreshWallet)
         claim="Your spendable balance is below your vote amount. Receive Lotus to vote again."
       />
     </div>
-    <LAppShell :nav="nav" class="panel-shell flex-1">
-      <template #brand>
-        <img :src="logoUrl" alt="" class="w-28" />
-      </template>
-      <template #network>
-        <span class="inline-flex items-center gap-1.5 text-xs text-content-muted">
-          <span class="size-1.5 rounded-full bg-success" aria-hidden="true"></span>
-          Mainnet
-        </span>
-      </template>
-      <template #account>
-        <span
-          v-if="walletState"
-          class="inline-flex items-baseline gap-2 text-xs text-content-muted"
-        >
-          <span data-numeric class="font-medium text-content">
-            {{ formatXPI(walletState.balance.total) }} XPI
-          </span>
-          <span class="font-mono">{{ shortAddress(walletState.address) }}</span>
-        </span>
-      </template>
-      <LContainer width="app">
-        <component :is="activeComponent" />
-      </LContainer>
-      <template #footer>
-        <p>Own-vote ledger: {{ ledgerEntries.length }} votes recorded.</p>
-      </template>
-    </LAppShell>
+    <!-- The 42px nav: the four destinations at equal widths, the active page
+         underlined with the 2px rule the mockup draws -->
+    <nav
+      data-testid="panel-nav"
+      aria-label="Workspace"
+      class="flex h-[42px] shrink-0 items-stretch border-b border-border px-1.5"
+    >
+      <a
+        v-for="item in nav"
+        :key="item.href"
+        :href="item.href"
+        :aria-current="item.active ? 'page' : undefined"
+        class="flex flex-1 items-center justify-center border-b-2 pt-0.5 text-xs font-medium"
+        :class="
+          item.active
+            ? 'border-content text-content'
+            : 'border-transparent text-content-muted'
+        "
+      >
+        {{ item.label }}
+      </a>
+    </nav>
+    <!-- The page region: the mockup's main row, scrolling under the fixed
+         chrome. The dense scope is restated here because the published shell
+         carried it and the pages read its density tokens. -->
+    <main
+      class="panel-page min-h-0 flex-1 px-3.5 pt-3 pb-3.5"
+      data-density="dense"
+    >
+      <component :is="activeComponent" />
+    </main>
   </div>
 </template>
 <!--
   Vue style
 -->
 <style lang="css">
-/* The frame carries the viewport minimum, so the shell's own min-h-dvh
-   utility must yield below the band: min-height auto restores the
-   content-based floor, the shell fills exactly the space left under the
-   band on a short page, and a long page still scrolls. The rule is
-   unlayered, so it outweighs the layered utility regardless of order. */
-.panel-shell {
-  min-height: auto;
+/* The page region is the panel's only scroll container, and the mockup
+   draws no scrollbar on it (frames 13-21); the rule hides it on both the
+   standard property and the WebKit prefix the panel's engine speaks. */
+.panel-page {
+  scrollbar-width: none;
+}
+.panel-page::-webkit-scrollbar {
+  display: none;
 }
 </style>

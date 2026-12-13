@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Render: the panel pages (DEV-631) and the shell's notice band (DEV-648).
+ * Render: the panel pages (DEV-631), the shell's notice band (DEV-648),
+ * and the composed 58/42 shell chrome (DEV-650).
  *
  * The Overview gate mounts the page once per contract state and proves the
  * state's expression renders: the region panel for loading, empty, error,
@@ -13,7 +14,12 @@
  * low-balance notices belong to the shell, so the band gate mounts the
  * panel itself and proves each notice stands in the band above the nav on
  * the shell's own reads, clears when its condition clears, and stays quiet
- * while both hold. The Settings gate pins the restore action's
+ * while both hold. The chrome gate mounts the panel and pins the mockup's
+ * composition: the 58px topbar with the wordmark lockup, the net dot with
+ * its mono Mainnet label, and the stacked mono account block; the 42px
+ * equal-width nav with the 2px underline on the active page; the page
+ * region carrying the dense scope under the fixed chrome; and no footer
+ * band. The Settings gate pins the restore action's
  * disabled-until-valid rule and the About version; the Curation gate pins
  * the sub-fields' dependency on the hide toggle, the ratio sub-field's
  * dependency on the positive-vote exemption switch, and the Saved flash.
@@ -34,7 +40,8 @@ import CurationPage from '@/components/pages/panel/CurationPage.vue'
 import SettingsPage from '@/components/pages/panel/SettingsPage.vue'
 
 /** A twelve-word phrase the mocked wallet module accepts */
-const VALID_PHRASE = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu'
+const VALID_PHRASE =
+  'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu'
 
 /** The mocked settings' stored values, rewritten by the pages' saves */
 const testStore = vi.hoisted(() => {
@@ -151,8 +158,12 @@ vi.mock('@/entrypoints/background/stores/settings', () => {
       autoBlurPostsStorageItem: setting('autoBlurPosts'),
       autoHideProfilesStorageItem: setting('autoHideProfiles'),
       autoHideThresholdStorageItem: setting('autoHideThreshold'),
-      autoHidePositiveVoteToggleStorageItem: setting('autoHidePositiveVoteToggle'),
-      autoHidePositiveVoteThresholdStorageItem: setting('autoHidePositiveVoteThreshold'),
+      autoHidePositiveVoteToggleStorageItem: setting(
+        'autoHidePositiveVoteToggle',
+      ),
+      autoHidePositiveVoteThresholdStorageItem: setting(
+        'autoHidePositiveVoteThreshold',
+      ),
       autoHideIfDownvotedStorageItem: setting('autoHideIfDownvoted'),
     },
   }
@@ -379,7 +390,7 @@ describe('OverviewPage renders every contract state', () => {
       }
       // The house rule, checked on every state's render
       expect(el.textContent).not.toContain('\u2014')
-      })
+    })
   }
 
   it('fetches each row aggregate with the wallet script payload', async () => {
@@ -482,9 +493,7 @@ describe('OverviewPage ledger rows link to the post on X', () => {
       expect(link.getAttribute('target')).toBe('_blank')
       expect(link.getAttribute('rel')).toBe('noopener noreferrer')
       // The content-derived accessible name identifies the post
-      expect(link.textContent!.replace(/\s+/g, ' ').trim()).toMatch(
-        /^.+ @\w+$/,
-      )
+      expect(link.textContent!.replace(/\s+/g, ' ').trim()).toMatch(/^.+ @\w+$/)
     }
     // The first link is the newest row, the second entry cast
     expect(links[0]!.textContent!.replace(/\s+/g, ' ').trim()).toBe(
@@ -499,23 +508,111 @@ describe('OverviewPage ledger rows link to the post on X', () => {
       expect(el.querySelectorAll('[data-testid="ledger-row"]')).toHaveLength(1)
     })
     const ledger = el.querySelector('ul')!
-    const links = Array.from(
-      ledger.querySelectorAll<HTMLAnchorElement>('a'),
-    )
+    const links = Array.from(ledger.querySelectorAll<HTMLAnchorElement>('a'))
     // The ledger links only the user's own rows, one link each
     expect(links).toHaveLength(1)
     expect(links[0]!.hasAttribute('data-testid')).toBe(true)
     // The row keeps its content: the link carries the excerpt and handle only
-    expect(links[0]!.querySelectorAll('a, button, input, select, textarea'))
-      .toHaveLength(0)
+    expect(
+      links[0]!.querySelectorAll('a, button, input, select, textarea'),
+    ).toHaveLength(0)
+  })
+})
+
+describe('Panel composes the mockup 58/42 shell chrome', () => {
+  it('renders the 58px topbar: the wordmark lockup, the net dot with its mono Mainnet label, and the stacked mono account block', async () => {
+    stubFetch([])
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="panel-topbar"]')).toBeTruthy()
+    })
+    const topbar = el.querySelector('[data-testid="panel-topbar"]')!
+    // The chrome heights are the mockup's grid rows; jsdom cannot measure
+    // layout, so the pins read the classes the rows are built from
+    expect(topbar.className).toContain('h-[58px]')
+    expect(topbar.className).toContain('justify-between')
+    // The wordmark lockup, the markup GlanceHeader carries: the serif name
+    // and the mono tail, not a new composition
+    const name = topbar.querySelector('.font-serif')!
+    expect(name.textContent!.trim()).toBe('Lotusia')
+    const tail = topbar.querySelector('span.uppercase')!
+    expect(tail.textContent!.trim()).toBe('RANK')
+    expect(tail.className).toContain('font-mono')
+    expect(tail.className).toContain('text-content-subtle')
+    // The net dot with its mono Mainnet label
+    const dot = topbar.querySelector('.bg-success')!
+    expect(dot.className).toContain('rounded-full')
+    const net = dot.parentElement as HTMLElement
+    expect(net.textContent!.trim()).toBe('Mainnet')
+    expect(net.className).toContain('font-mono')
+    expect(net.className).toContain('text-content-muted')
+    // The stacked mono account block: 500 tabular balance over 400 subtle
+    // address, right-aligned; the fixture's total formats as 12,480 XPI
+    const bal = topbar.querySelector('[data-numeric]')!
+    expect(bal.textContent!.replace(/\s+/g, ' ').trim()).toBe('12,480 XPI')
+    expect(bal.className).toContain('font-mono')
+    expect(bal.className).toContain('font-medium')
+    expect(bal.className).toContain('tabular-nums')
+    const acct = bal.parentElement as HTMLElement
+    expect(acct.className).toContain('grid')
+    expect(acct.className).toContain('text-right')
+    const adr = bal.nextElementSibling as HTMLElement
+    expect(adr.className).toContain('font-mono')
+    expect(adr.className).toContain('text-content-subtle')
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('renders the 42px equal-width nav with the 2px underline on the active page, and no footer band', async () => {
+    stubFetch([])
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="panel-nav"]')).toBeTruthy()
+    })
+    const nav = el.querySelector('[data-testid="panel-nav"]')!
+    expect(nav.getAttribute('aria-label')).toBe('Workspace')
+    expect(nav.className).toContain('h-[42px]')
+    const links = Array.from(nav.querySelectorAll('a'))
+    expect(links.map(link => link.textContent!.trim())).toEqual([
+      'Overview',
+      'Wallet',
+      'Curation',
+      'Settings',
+    ])
+    // Equal widths: every destination carries the same flex-1 rule
+    expect(links.every(link => link.className.includes('flex-1'))).toBe(true)
+    // The active page underlines; the others keep the transparent rule
+    const current = links.find(
+      link => link.getAttribute('aria-current') === 'page',
+    )!
+    expect(current.textContent!.trim()).toBe('Overview')
+    expect(current.className).toContain('border-b-2')
+    expect(current.className).toContain('border-content')
+    expect(current.className).toContain('text-content')
+    for (const link of links.filter(other => other !== current)) {
+      expect(link.getAttribute('aria-current')).toBeNull()
+      expect(link.className).toContain('border-b-2')
+      expect(link.className).toContain('border-transparent')
+      expect(link.className).toContain('text-content-muted')
+    }
+    // The page region follows the nav and carries the dense scope the
+    // published shell laid over the pages
+    const main = el.querySelector('main')!
+    expect(
+      nav.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(main.getAttribute('data-density')).toBe('dense')
+    // No footer band: the ledger count line is gone from the shell
+    expect(el.querySelector('footer')).toBeNull()
+    expect(el.textContent).not.toContain('Own-vote ledger')
+    expect(el.textContent).not.toContain('\u2014')
   })
 })
 
 describe('Panel renders the notice band above the nav', () => {
   it('stands the unregistered notice in the band, above the nav, with its info tone', async () => {
     vi.mocked(
-      (await import('@/entrypoints/background/stores/instance'))
-        .instanceStore.getRegisterStatus,
+      (await import('@/entrypoints/background/stores/instance')).instanceStore
+        .getRegisterStatus,
     ).mockResolvedValueOnce(false)
     const el = await mountPage(Panel, {})
     await vi.waitFor(() => {
@@ -544,8 +641,8 @@ describe('Panel renders the notice band above the nav', () => {
 
   it('stands the unregistered notice when the registration read fails', async () => {
     vi.mocked(
-      (await import('@/entrypoints/background/stores/instance'))
-        .instanceStore.getRegisterStatus,
+      (await import('@/entrypoints/background/stores/instance')).instanceStore
+        .getRegisterStatus,
     ).mockRejectedValueOnce(new Error('store down'))
     const el = await mountPage(Panel, {})
     await vi.waitFor(() => {
@@ -613,8 +710,8 @@ describe('Panel renders the notice band above the nav', () => {
     expect(el.querySelector('[data-testid="panel-notices"]')).toBeNull()
     // Curation saves a 2 XPI vote amount; the shell re-reads and the band stands
     vi.mocked(
-      (await import('@/entrypoints/background/stores/settings'))
-        .settingsStore.getVoteAmountSatoshis,
+      (await import('@/entrypoints/background/stores/settings')).settingsStore
+        .getVoteAmountSatoshis,
     ).mockResolvedValueOnce('200000000')
     storeWatchers.voteAmount?.(undefined)
     await vi.waitFor(() => {
@@ -761,7 +858,9 @@ describe('CurationPage renders', () => {
       expect(
         el.querySelector('[data-testid="positive-vote-subfields"]'),
       ).toBeTruthy()
-      expect(testStore.settingsValues['autoHidePositiveVoteToggle']).toBe('true')
+      expect(testStore.settingsValues['autoHidePositiveVoteToggle']).toBe(
+        'true',
+      )
       expect(el.textContent).toContain('Saved')
     })
     expect(el.textContent).toContain('Positive vote ratio')
@@ -787,7 +886,9 @@ describe('CurationPage renders', () => {
       expect(
         el.querySelector('[data-testid="positive-vote-subfields"]'),
       ).toBeNull()
-      expect(testStore.settingsValues['autoHidePositiveVoteToggle']).toBe('false')
+      expect(testStore.settingsValues['autoHidePositiveVoteToggle']).toBe(
+        'false',
+      )
     })
     testStore.settingsValues['autoHidePositiveVoteToggle'] = 'true'
   })
