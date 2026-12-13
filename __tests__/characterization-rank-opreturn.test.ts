@@ -17,6 +17,12 @@
  *   fromScriptRANK decoder (readBigUInt64BE) throws RangeError on it. Only
  *   postId-less scripts round-trip through the SDK decoder today.
  *
+ * DEV-557: the trailing split marker rides its activation gate (before
+ * the instant a node rejects the marker output with
+ * bad-txns-vout-negative). The pin that asserts the marker sets the gate
+ * ACTIVE explicitly; the gate-inactive pin below asserts the
+ * pre-activation shape instead (no marker, all outputs non-negative).
+ *
  * Reference: entrypoints/background/modules/wallet.ts (craftRankOutput,
  * craftRankTx), utils/constants.ts (RANK_OUTPUT_MIN_VALUE)
  * Reference: xpi-ts lib/lokad (PlatformConfiguration, sentiment opcodes)
@@ -162,11 +168,16 @@ describe('craftRankOutput script shape', () => {
 
 describe('craftRankTx transaction shape', () => {
   it('paid vote, neutral rides, change before the trailing split marker', async () => {
+    // Post-activation window: craftRankTx appends the marker only while
+    // the split-marker gate is active, so the marker-carrying pin sets
+    // the override active (after the fixture, which pins it inactive at
+    // manager construction; craftRankTx resolves the gate per send).
     const { wm } = managerWithUtxos([
       { value: '40000000' },
       { value: '40000000' },
       { value: '40000000' },
     ])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
     const craftRankTx = helper<
       (
         ranks: Array<Record<string, unknown>>,
@@ -277,7 +288,7 @@ describe('craftRankTx transaction shape', () => {
 })
 
 describe('craftRankTx gate interaction', () => {
-  it('builds and verifies with the chain-anchor gate inactive (no anchor, no fork pin)', async () => {
+  it('builds and verifies with the chain-anchor gate inactive (no anchor, no fork pin, no marker)', async () => {
     // setChainAnchorGateOverride({active:false}) is applied by the fixture;
     // today's wall clock is before the activation margin anyway, but the
     // override pins the state so this suite cannot start failing at the
@@ -299,7 +310,13 @@ describe('craftRankTx gate interaction', () => {
       String(RANK_OUTPUT_MIN_VALUE),
     )
     expect(tx.verify()).toBe(true)
-    expect(tx.outputs.at(-1)!.satoshis).toBe(-2)
+    // DEV-557: pre-activation a node rejects the split-marker output
+    // (bad-txns-vout-negative), so the gated append must leave the vote
+    // shape marker-less and with every output non-negative.
+    expect(
+      tx.outputs.some(o => o.script.toHex() === SPLIT_MARKER_SCRIPT_HEX),
+    ).toBe(false)
+    expect(tx.outputs.every(o => o.satoshis >= 0)).toBe(true)
   })
 })
 

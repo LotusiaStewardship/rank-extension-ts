@@ -4,10 +4,16 @@
  * (The rules were specified as ADR 004; this module is named for the
  * mechanisms — chain anchor, fork id, split marker — not the spec.)
  *
- * The split marker is appended to every send unconditionally: a marker
- * transaction is valid on both sides of the activation boundary (verified
- * on DEV-450/456), so the extension emits it from the first release on
- * the 0.5.0 SDK.
+ * The split marker rides the chain-anchor instant too, but in the other
+ * direction from the signatures: before the instant a node rejects the -2
+ * marker output outright (bad-txns-vout-negative — a negative output is
+ * invalid until the marker rule recognizes it; observed live 2026-12-12,
+ * DEV-557), and from the instant on a marker-less send is invalid
+ * instead. Send paths therefore append the marker only while
+ * {@link splitMarkerRequired} holds, resolved per send like the two
+ * gates. (The earlier "valid on both sides" claim came from a regtest
+ * rehearsal node with the activation flags on, where the marker rule is
+ * always active; that is what DEV-450/456 verified.)
  *
  * The signatures are different: an anchored signature (and a fork-id-pinned
  * one) fails before its rule activates and an unanchored one fails after,
@@ -244,6 +250,26 @@ export async function chainAnchorRuleActive(
   const instant =
     network === 'regtest' ? 0 : CHAIN_ANCHOR_ACTIVATION_TIMES[network]
   return gateActive(network, instant, nowSeconds)
+}
+
+/**
+ * Whether the split-marker output is required on this network's sends:
+ * the node's median time past has reached the split-marker activation
+ * instant — the same instant that activates the chain-anchor rule.
+ *
+ * The marker is the third, mirrored gate direction: before the instant a
+ * node rejects the -2 marker output (bad-txns-vout-negative), so send
+ * paths append it only while this is true; from the instant on a
+ * marker-less send is invalid instead. Like the anchor and fork id, this
+ * resolves PER SEND from the SDK's per-network instants — never a
+ * decision cached across the activation boundary.
+ */
+export async function splitMarkerRequired(
+  network: ChainAnchorNetwork = 'mainnet',
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): Promise<boolean> {
+  const resolvedNetwork = gateOverride ? gateOverride.network : network
+  return chainAnchorRuleActive(resolvedNetwork, nowSeconds)
 }
 
 /**

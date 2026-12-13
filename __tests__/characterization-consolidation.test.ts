@@ -10,6 +10,10 @@
  * immature coinbase UTXOs are never gathered; the split marker closes
  * every chunk; each chunk is verified before broadcast.
  *
+ * DEV-557: the chunk's split marker (and its dummy in the fee estimate)
+ * rides the activation gate, resolved per chunk. The pins that assert
+ * the marker set the gate ACTIVE explicitly.
+ *
  * Reference: entrypoints/background/modules/wallet.ts (consolidateUtxos)
  */
 
@@ -66,9 +70,13 @@ describe('consolidateUtxos chunking', () => {
   // Signing and verifying a 600-input transaction takes real CPU time;
   // this is the one test the five-second default cannot hold.
   it('601 low-value UTXOs consolidate into two chunks of 600 and 1', { timeout: 120_000 }, async () => {
+    // Post-activation window: the pinned output sums end with the chunk
+    // marker, and the chunk fee estimate includes the dummy marker. The
+    // override flips after the fixture (which pins it inactive).
     const { wm } = managerWithUtxos(
       Array.from({ length: 601 }, () => ({ value: '500' })),
     )
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
     const records = recordBroadcasts(wm)
     const consolidate = helper<Consolidate>(wm, 'consolidateUtxos')
     const { txids, spentInputs } = await consolidate()
@@ -111,12 +119,14 @@ describe('consolidateUtxos chunking', () => {
   })
 
   it('mixed caches: high-value and immature coinbase UTXOs are excluded from the chunk', async () => {
+    // Post-activation window (the pinned output sum ends with the marker).
     const { wm } = managerWithUtxos([
       { value: '500' },
       { value: '400' },
       { value: String(RANK_OUTPUT_MIN_VALUE + 5) },
       { value: '300', isCoinbase: true, height: 140 },
     ])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
     const records = recordBroadcasts(wm)
     const consolidate = helper<Consolidate>(wm, 'consolidateUtxos')
     const { txids, spentInputs } = await consolidate()

@@ -5,7 +5,9 @@
  * funnel commits the network anchor exactly while the rules are active,
  * pins the fork id, signs SIGHASH_ALL only (NONE and SINGLE refused while
  * the rules are active), and produces a transaction whose serialized
- * bytes decode with the split marker as the last output. The anchor is
+ * bytes decode with the split marker as the last output (the marker rides
+ * its own activation gate; the active-window shapes here are built with
+ * the override active, the inactive ones without a marker). The anchor is
  * proven to be inside the signatures, not transaction data: stripping it
  * after signing invalidates the signatures.
  *
@@ -38,6 +40,7 @@ import { setChainAnchorGateOverride } from '@/utils/chain-anchor'
 type BuildShape = (
   outAddress: string,
   outValue: number,
+  includeSplitMarker: boolean,
 ) => [
   Transaction,
   Array<{ txid: string; outIdx: number }>,
@@ -54,26 +57,38 @@ const REGTEST_CHAIN_ANCHOR_INTERNAL = Buffer.from(
   'hex',
 ).reverse()
 
-/** An unsigned send shape (payout, change, trailing marker) to sign. */
-function unsignedSendShape(specs: UtxoSpec[], outValue: number): Transaction {
+/**
+ * An unsigned send shape to sign. `includeSplitMarker` follows the gate
+ * the caller means: `false` is the pre-activation shape (payout, change),
+ * `true` is the post-activation shape (marker last). The gate resolves
+ * per build, never at manager construction.
+ */
+function unsignedSendShape(
+  specs: UtxoSpec[],
+  outValue: number,
+  includeSplitMarker: boolean,
+): Transaction {
   const { wm, recipient } = managerWithUtxos(specs)
   const build = helper<BuildShape>(wm, 'buildSendTxShape')
-  const [tx] = build(recipient, outValue)
+  const [tx] = build(recipient, outValue, includeSplitMarker)
   return tx
 }
 
 /**
  * An unsigned send shape built while the chain-anchor rules are ACTIVE.
- * The shape is built first (the fixture pins the gate inactive while the
- * manager is constructed), then the override flips to active before the
- * funnel resolves the gates.
+ * The fixture pins the override inactive at manager construction, so the
+ * override flips AFTER it and BEFORE the build: the split marker rides
+ * the gate at build time (DEV-557), so a post-activation shape carries
+ * the marker and the funnel below signs it under the same active gate.
  */
 function unsignedSendShapeUnderActiveGate(
   specs: UtxoSpec[],
   outValue: number,
 ): Transaction {
-  const tx = unsignedSendShape(specs, outValue)
+  const { wm, recipient } = managerWithUtxos(specs)
   setChainAnchorGateOverride({ active: true, network: 'regtest' })
+  const build = helper<BuildShape>(wm, 'buildSendTxShape')
+  const [tx] = build(recipient, outValue, true)
   return tx
 }
 
@@ -93,7 +108,7 @@ describe('WALLET_SIGHASH_TYPE', () => {
 describe('signing with the rules inactive', () => {
   // managerWithUtxos pins the override { active: false, network: 'regtest' }
   it('signs unanchored, leaves the SDK fork policy in charge, and verifies', async () => {
-    const tx = unsignedSendShape([{ value: '2000000' }], 1_000_000)
+    const tx = unsignedSendShape([{ value: '2000000' }], 1_000_000, false)
     const signed = await signWithAdr004Gates(tx, SIGNING_KEY_WIF)
     expect(signed.getChainAnchor()).toBeNull()
     expect(signed.forkId).toBe('auto')
@@ -103,7 +118,7 @@ describe('signing with the rules inactive', () => {
   it('an unanchored transaction still accepts SIGHASH_NONE (refusal window is the active window)', () => {
     // Rule 3 binds only while the rules are active: without a committed
     // anchor the SDK takes the caller's signature hash type.
-    const tx = unsignedSendShape([{ value: '2000000' }], 1_000_000)
+    const tx = unsignedSendShape([{ value: '2000000' }], 1_000_000, false)
     expect(() =>
       tx.sign(SIGNING_KEY_WIF, Signature.SIGHASH_NONE),
     ).not.toThrow()
@@ -130,7 +145,7 @@ describe('signing with the rules active', () => {
     )
     // The signed tx has committed signatures; a fresh unsigned shape with
     // the same committed anchor is what a NONE/SINGLE caller would offer.
-    const tx = unsignedSendShape([{ value: '2000000' }], 1_000_000)
+    const tx = unsignedSendShape([{ value: '2000000' }], 1_000_000, false)
     tx.chainAnchor(REGTEST_CHAIN_ANCHOR_HEX)
     expect(() => tx.sign(SIGNING_KEY_WIF, Signature.SIGHASH_NONE)).toThrow(
       CHAIN_ANCHOR_SIGHASH_REFUSAL,
@@ -139,7 +154,7 @@ describe('signing with the rules active', () => {
   })
 
   it('SIGHASH_SINGLE is refused while the anchor is committed', () => {
-    const tx = unsignedSendShape([{ value: '2000000' }], 1_000_000)
+    const tx = unsignedSendShape([{ value: '2000000' }], 1_000_000, false)
     tx.chainAnchor(REGTEST_CHAIN_ANCHOR_HEX)
     expect(() => tx.sign(SIGNING_KEY_WIF, Signature.SIGHASH_SINGLE)).toThrow(
       CHAIN_ANCHOR_SIGHASH_REFUSAL,
@@ -187,9 +202,9 @@ describe('serialized transaction shape (no network)', () => {
 
 describe('explicit SIGHASH_ALL byte parity with the SDK default', () => {
   it('signing with WALLET_SIGHASH_TYPE serializes identically to the default', () => {
-    const implicit = unsignedSendShape([{ value: '2000000' }], 1_000_000)
+    const implicit = unsignedSendShape([{ value: '2000000' }], 1_000_000, false)
     implicit.sign(SIGNING_KEY_WIF)
-    const explicit = unsignedSendShape([{ value: '2000000' }], 1_000_000)
+    const explicit = unsignedSendShape([{ value: '2000000' }], 1_000_000, false)
     explicit.sign(SIGNING_KEY_WIF, WALLET_SIGHASH_TYPE)
     // Deterministic (RFC 6979) signatures: same tx shape and key, same
     // bytes, so routing every path through the explicit funnel changes

@@ -40,9 +40,11 @@ export const WALLET_SIGHASH_TYPE =
 /**
  * Resolve the ADR 004 gates for this transaction and sign it.
  *
- * Call it only on the fully shaped transaction (payout, change, split
- * marker appended last) — the marker must already be the last output
- * before the first signature exists (ADR 004 rule 1).
+ * Call it only on the fully shaped transaction: payout, change, and —
+ * while the split-marker activation instant is reached (utils/chain-anchor,
+ * `splitMarkerRequired`, resolved by the caller per send) — the split
+ * marker appended last. The marker must already be the last output before
+ * the first signature exists (ADR 004 rule 1).
  *
  * @param tx The unsigned transaction to gate and sign
  * @param signingKey The wallet's signing key (PrivateKey or WIF string)

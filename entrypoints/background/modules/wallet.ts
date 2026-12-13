@@ -81,7 +81,10 @@ import {
   startWsPingSupervisor,
   type WsPingSupervisor,
 } from '@/entrypoints/background/modules/wallet-lifecycle'
-import { setChainAnchorTipProvider } from '@/utils/chain-anchor'
+import {
+  setChainAnchorTipProvider,
+  splitMarkerRequired,
+} from '@/utils/chain-anchor'
 const { saveChainState, saveMutableWalletState, loadWalletState } = walletStore
 /**
  * Local types
@@ -347,10 +350,15 @@ class WalletManager {
     if (this.balance.total === '0') {
       return false
     }
-    // craft a transaction with the full balance to see if it's too big
+    // craft a transaction with the full balance to see if it's too big.
+    // The marker flag is `true` even before the activation instant: the
+    // getter cannot resolve the async gate, a real send carries the
+    // marker from the instant on, and the larger estimate is the loud
+    // direction for a size cap (the trigger fires earlier, never late).
     const [tx] = this.buildSendTxShape(
       this.wallet.address,
       Number(this.balance.total),
+      true,
     )
     return tx.estimatedSize >= WALLET_MAX_TX_SIZE
   }
@@ -999,12 +1007,16 @@ class WalletManager {
     }
 
     // Finalize tx
-    // ADR 004 rule 1: the split marker is the last output of every
-    // send-shaped transaction, rank votes included. A marker transaction
-    // is valid on both sides of the activation boundary, and the SDK
-    // slots the change output in before it and excludes the -2 from its
-    // value sums.
-    tx.addSplitMarker()
+    // ADR 004 rule 1: from the split-marker activation instant on, the
+    // marker is the last output of every send-shaped transaction, rank
+    // votes included; the SDK slots the change output in before it and
+    // excludes the -2 from its value sums. Before the instant a node
+    // rejects the marker output (bad-txns-vout-negative), so the append
+    // is gated per send exactly like the anchor and fork id gates
+    // (utils/chain-anchor, splitMarkerRequired).
+    if (await splitMarkerRequired()) {
+      tx.addSplitMarker()
+    }
     // Rules 2 and 3: one signing funnel for every tx path
     // (wallet-signing) — the chain anchor and fork id gates are resolved
     // per send against their own instants, and the signatures are
@@ -1022,17 +1034,21 @@ class WalletManager {
   }
   /**
    * Builds the unsigned send transaction shape (inputs, payout output,
-   * split marker) without resolving the gates or signing. Used directly
-   * for size estimation by `needsUtxoConsolidation` (a sync getter the
-   * popup RPC answers synchronously) and by {@link craftSendTx} for the
-   * real send.
+   * and — when `includeSplitMarker` — the split marker) without resolving
+   * the gates or signing. Used directly for size estimation by
+   * `needsUtxoConsolidation` (a sync getter the popup RPC answers
+   * synchronously) and by {@link craftSendTx} for the real send.
    * @param outAddress The address to send the transaction to
    * @param outValue The value to send in the transaction
-   * @returns The unsigned transaction and the inputs it spends
+   * @param includeSplitMarker Whether the split marker output rides
+   * (`splitMarkerRequired`, resolved per send by the caller — the getter
+   * cannot await the gate and passes `true` for the conservative size)
+   * @returns {Transaction} The unsigned transaction and the inputs it spends
    */
   private buildSendTxShape = (
     outAddress: string | Address,
     outValue: number,
+    includeSplitMarker: boolean,
   ): [Transaction, OutPoint[]] => {
     const tx = new Transaction()
     // set some default tx params
@@ -1082,21 +1098,28 @@ class WalletManager {
         script: WalletBuilder.scriptFromAddress(outAddress),
       }),
     )
-    // ADR 004 rule 1: the split marker is the last output of every send.
-    // A marker transaction is valid on both sides of the activation
-    // boundary, and the actual fee is computed by the SDK at
-    // serialization, where the change output absorbs the marker's 34
-    // bytes (the -2 value is excluded from the value sums).
-    tx.addSplitMarker()
+    // ADR 004 rule 1: from the split-marker activation instant on, the
+    // marker is the last output of every send (`includeSplitMarker`,
+    // resolved per send by the caller — craftSendTx awaits
+    // splitMarkerRequired; the getter cannot and passes `true`). Before
+    // the instant a node rejects the marker output
+    // (bad-txns-vout-negative), so the shape ends with change instead.
+    // The actual fee is computed by the SDK at serialization, where the
+    // change output absorbs the marker's 34 bytes (the -2 value is
+    // excluded from the value sums).
+    if (includeSplitMarker) {
+      tx.addSplitMarker()
+    }
     return [tx, spentInputs]
   }
 
   /**
    * Crafts a send transaction with the given parameters: the unsigned
-   * shape from {@link buildSendTxShape}, signed through the ADR 004
-   * funnel (wallet-signing), which resolves the chain-anchor and fork-id
-   * gates against the node's median time past (utils/chain-anchor) and
-   * signs SIGHASH_ALL only.
+   * shape from {@link buildSendTxShape} (with the split marker only while
+   * `splitMarkerRequired` holds, resolved per send), signed through the
+   * ADR 004 funnel (wallet-signing), which resolves the chain-anchor and
+   * fork-id gates against the node's median time past
+   * (utils/chain-anchor) and signs SIGHASH_ALL only.
    * @param outAddress The address to send the transaction to
    * @param outValue The value to send in the transaction
    * @returns {Transaction} The crafted send transaction
@@ -1105,7 +1128,11 @@ class WalletManager {
     outAddress: string | Address,
     outValue: number,
   ): Promise<[Transaction, OutPoint[]]> => {
-    const [tx, spentInputs] = this.buildSendTxShape(outAddress, outValue)
+    const [tx, spentInputs] = this.buildSendTxShape(
+      outAddress,
+      outValue,
+      await splitMarkerRequired(),
+    )
     await signWithAdr004Gates(tx, this.wallet.signingKey)
     const verified = tx.verify()
     switch (typeof verified) {
@@ -1170,6 +1197,9 @@ class WalletManager {
 
     for (let i = 0; i < lowValueUtxos.length; i += WALLET_MAX_TX_INPUTS) {
       const chunk = lowValueUtxos.slice(i, i + WALLET_MAX_TX_INPUTS)
+      // Each chunk tx is a send: the marker gate is resolved per chunk,
+      // never carried across chunks (utils/chain-anchor).
+      const markerRequired = await splitMarkerRequired()
       const inputs: OutPoint[] = []
       const totalValue = chunk.reduce(
         (sum, { utxo }) => sum + BigInt(utxo.value),
@@ -1198,9 +1228,12 @@ class WalletManager {
       }
       // Add a dummy output to estimate size
       tx.to(outAddress, Number(totalValue))
-      // A dummy split marker rides the estimate too, so the fee covers
-      // the 34 bytes it adds (ADR 004 rule 1).
-      tx.addSplitMarker()
+      // A dummy split marker rides the estimate too while the marker is
+      // required, so the fee covers the 34 bytes it adds (ADR 004
+      // rule 1); pre-activation the estimate is marker-less to match.
+      if (markerRequired) {
+        tx.addSplitMarker()
+      }
       const estimatedSize = tx.estimatedSize
       const fee = BigInt(estimatedSize * 2)
       // Remove dummy output and add real output with fee subtracted
@@ -1211,9 +1244,13 @@ class WalletManager {
         continue
       }
       tx.to(outAddress, Number(outputValue))
-      // ADR 004 rule 1: the split marker is the last output of every
-      // send; its value (-2) is excluded from the SDK's value sums.
-      tx.addSplitMarker()
+      // ADR 004 rule 1: from the activation instant on, the split marker
+      // is the last output of every send; its value (-2) is excluded
+      // from the SDK's value sums. Before the instant the node rejects
+      // the marker output, so the chunk sends without it.
+      if (markerRequired) {
+        tx.addSplitMarker()
+      }
       // Rules 2 and 3: one signing funnel for every tx path
       // (wallet-signing).
       await signWithAdr004Gates(tx, this.wallet.signingKey)

@@ -2,13 +2,20 @@
  * Characterization: send fee and change semantics (DEV-556)
  *
  * Pins how v1 builds a plain Lotus send at 2 sat/byte: a payout output to
- * the recipient, a change output to the wallet, and the ADR 004 split
- * marker always last. The fee is estimated from the pre-marker size
+ * the recipient, a change output to the wallet, and — while the
+ * split-marker activation instant is reached — the ADR 004 split marker
+ * last. The fee is estimated from the pre-marker size
  * (estimatedSize * 2) and absorbed by the change output; the marker's -2
  * value is excluded from the SDK's value sums. Inputs are picked first-fit
  * in UTXO-cache insertion order, stopping once inputAmount covers the
  * requested value; a tx too large has inputs popped until it fits
  * WALLET_MAX_TX_SIZE.
+ *
+ * DEV-557: the marker append is gated on the activation instant (before
+ * it, a node rejects the marker output with bad-txns-vout-negative). The
+ * pins that assert the marker or a marker-carrying size pin the gate
+ * ACTIVE explicitly; the pre-activation window (no marker, all outputs
+ * non-negative) is pinned in wallet-v2-split-marker-gate.test.ts.
  *
  * Pinned sharp edges:
  * - a sub-dust change output is silently dropped by the SDK, so the
@@ -40,6 +47,7 @@ type SendHelper = (
 type ShapeHelper = (
   outAddress: string,
   outValue: number,
+  includeSplitMarker: boolean,
 ) => [SendTx, Array<{ txid: string; outIdx: number }>]
 
 afterEach(() => {
@@ -48,9 +56,13 @@ afterEach(() => {
 
 describe('buildSendTxShape (unsigned shape)', () => {
   it('payout, change to self, and the marker last, before any signing', () => {
+    // Post-activation window: the marker rides the gate, so the marker-
+    // carrying pins set the override active (after the fixture, which
+    // pins it inactive at manager construction) before the build.
     const { wm, recipient } = managerWithUtxos([{ value: '2000000' }])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
     const build = helper<ShapeHelper>(wm, 'buildSendTxShape')
-    const [tx, spent] = build(recipient, 1_000_000)
+    const [tx, spent] = build(recipient, 1_000_000, true)
     expect(tx.outputs.map(o => o.satoshis)).toEqual([1_000_000, 999_492, -2])
     // The payout script is the recipient's p2pkh; change pays back to the
     // wallet's own script.
@@ -63,9 +75,11 @@ describe('buildSendTxShape (unsigned shape)', () => {
   })
 
   it('the fee is absorbed by the change output (2 sat/byte estimate)', () => {
+    // Post-activation window (marker-carrying estimate): see the pin above.
     const { wm, recipient } = managerWithUtxos([{ value: '2000000' }])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
     const build = helper<ShapeHelper>(wm, 'buildSendTxShape')
-    const [tx] = build(recipient, 1_000_000)
+    const [tx] = build(recipient, 1_000_000, true)
     // inputs: 2M, payout: 1M, marker: -2 (excluded), so change carries the
     // fee: 2M - 1M - 999492 = 508 sats of fee at the SDK's internal
     // estimate. The estimatedSize getter reads 260 after the marker
@@ -77,10 +91,13 @@ describe('buildSendTxShape (unsigned shape)', () => {
 
 describe('input selection (first-fit over cache insertion order)', () => {
   it('spends just enough UTXOs to cover the requested value', async () => {
+    // Post-activation window (the pinned output sum includes the marker;
+    // craftSendTx resolves the marker gate per send itself).
     const { wm, recipient } = managerWithUtxos([
       { value: '600000' },
       { value: '600000' },
     ])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
     const craftSendTx = helper<SendHelper>(wm, 'craftSendTx')
     const [tx, spent] = await craftSendTx(recipient, 1_000_000)
     expect(spent.length).toBe(2)
@@ -115,7 +132,9 @@ describe('input selection (first-fit over cache insertion order)', () => {
 
 describe('fee absorption and the dust edge', () => {
   it('change below dust is dropped and the remainder becomes fee', async () => {
+    // Post-activation window (the pinned outputs end with the marker).
     const { wm, recipient } = managerWithUtxos([{ value: '1000' }])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
     const craftSendTx = helper<SendHelper>(wm, 'craftSendTx')
     const [tx] = await craftSendTx(recipient, 50)
     // 1000 sats in, payout 50: the ~520-sat estimated fee would leave a
@@ -128,12 +147,15 @@ describe('fee absorption and the dust edge', () => {
 
 describe('max tx size (input pop loop)', () => {
   it('pops inputs until the estimate fits WALLET_MAX_TX_SIZE', () => {
+    // Post-activation window: the pinned size (99_980) includes the
+    // marker's 34 bytes, so the estimate is taken with the marker on.
     const { wm, recipient } = managerWithUtxos(
       Array.from({ length: 2000 }, () => ({ value: '700' })),
     )
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
     const build = helper<ShapeHelper>(wm, 'buildSendTxShape')
     const total = 2000 * 700
-    const [tx, spent] = build(recipient, total)
+    const [tx, spent] = build(recipient, total, true)
     expect(tx.estimatedSize).toBeLessThanOrEqual(WALLET_MAX_TX_SIZE)
     expect(tx.estimatedSize).toBe(99_980)
     // 2000 inputs gathered, popped back to 675 to fit.
