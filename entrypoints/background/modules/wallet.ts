@@ -81,7 +81,10 @@ import {
   startWsPingSupervisor,
   type WsPingSupervisor,
 } from '@/entrypoints/background/modules/wallet-lifecycle'
-import { setChainAnchorTipProvider } from '@/utils/chain-anchor'
+import {
+  chainAnchorRuleActive,
+  setChainAnchorTipProvider,
+} from '@/utils/chain-anchor'
 const { saveChainState, saveMutableWalletState, loadWalletState } = walletStore
 /**
  * Local types
@@ -999,12 +1002,16 @@ class WalletManager {
     }
 
     // Finalize tx
-    // ADR 004 rule 1: the split marker is the last output of every
-    // send-shaped transaction, rank votes included. A marker transaction
-    // is valid on both sides of the activation boundary, and the SDK
-    // slots the change output in before it and excludes the -2 from its
-    // value sums.
-    tx.addSplitMarker()
+    // ADR 004 rule 1, gated to the activation (DEV-630): the split
+    // marker rides a rank vote only while the chain-anchor and
+    // split-marker rule is active. The pre-activation node rejects the
+    // marker's -2 output outright (bad-txns-vout-negative), so an early
+    // vote carries no marker and the SDK slots the change output in
+    // last; once active, the marker is the final output and its -2 is
+    // excluded from the value sums.
+    if (await chainAnchorRuleActive()) {
+      tx.addSplitMarker()
+    }
     // Rules 2 and 3: one signing funnel for every tx path
     // (wallet-signing) — the chain anchor and fork id gates are resolved
     // per send against their own instants, and the signatures are
@@ -1022,17 +1029,22 @@ class WalletManager {
   }
   /**
    * Builds the unsigned send transaction shape (inputs, payout output,
-   * split marker) without resolving the gates or signing. Used directly
-   * for size estimation by `needsUtxoConsolidation` (a sync getter the
-   * popup RPC answers synchronously) and by {@link craftSendTx} for the
-   * real send.
+   * and, while the split-marker rule is active, the split marker last)
+   * without resolving the gates or signing. Used directly for size
+   * estimation by `needsUtxoConsolidation` (a sync getter the popup RPC
+   * answers synchronously) and by {@link craftSendTx} for the real send,
+   * which resolves the marker gate itself and passes the answer down.
    * @param outAddress The address to send the transaction to
    * @param outValue The value to send in the transaction
+   * @param includeSplitMarker Whether to append the split marker; defaults
+   * to true so sync size estimates stay on the safe (over-) side of the
+   * activation boundary — the real pre-activation send omits the marker
    * @returns The unsigned transaction and the inputs it spends
    */
   private buildSendTxShape = (
     outAddress: string | Address,
     outValue: number,
+    includeSplitMarker: boolean = true,
   ): [Transaction, OutPoint[]] => {
     const tx = new Transaction()
     // set some default tx params
@@ -1082,12 +1094,16 @@ class WalletManager {
         script: WalletBuilder.scriptFromAddress(outAddress),
       }),
     )
-    // ADR 004 rule 1: the split marker is the last output of every send.
-    // A marker transaction is valid on both sides of the activation
-    // boundary, and the actual fee is computed by the SDK at
+    // ADR 004 rule 1, gated to the activation (DEV-630): the marker is
+    // the last output only while the chain-anchor and split-marker rule
+    // is active; the pre-activation node rejects the -2 output
+    // (bad-txns-vout-negative). The actual fee is computed by the SDK at
     // serialization, where the change output absorbs the marker's 34
-    // bytes (the -2 value is excluded from the value sums).
-    tx.addSplitMarker()
+    // bytes when it rides (the -2 value is excluded from the value
+    // sums).
+    if (includeSplitMarker) {
+      tx.addSplitMarker()
+    }
     return [tx, spentInputs]
   }
 
@@ -1096,7 +1112,10 @@ class WalletManager {
    * shape from {@link buildSendTxShape}, signed through the ADR 004
    * funnel (wallet-signing), which resolves the chain-anchor and fork-id
    * gates against the node's median time past (utils/chain-anchor) and
-   * signs SIGHASH_ALL only.
+   * signs SIGHASH_ALL only. The split marker rides the shape only while
+   * the chain-anchor and split-marker rule is active (DEV-630); this
+   * async path resolves that gate and hands the answer to the sync
+   * builder.
    * @param outAddress The address to send the transaction to
    * @param outValue The value to send in the transaction
    * @returns {Transaction} The crafted send transaction
@@ -1105,7 +1124,11 @@ class WalletManager {
     outAddress: string | Address,
     outValue: number,
   ): Promise<[Transaction, OutPoint[]]> => {
-    const [tx, spentInputs] = this.buildSendTxShape(outAddress, outValue)
+    const [tx, spentInputs] = this.buildSendTxShape(
+      outAddress,
+      outValue,
+      await chainAnchorRuleActive(),
+    )
     await signWithAdr004Gates(tx, this.wallet.signingKey)
     const verified = tx.verify()
     switch (typeof verified) {
@@ -1160,6 +1183,13 @@ class WalletManager {
       return { txids: [], spentInputs: [] }
     }
 
+    // One marker-gate resolution for the whole run (DEV-630): every
+    // chunk of one consolidation shares a shape, pre-activation chunks
+    // carry no marker (the node rejects the -2 output with
+    // bad-txns-vout-negative), and the fee estimate below stays on the
+    // safe over-side of the boundary either way.
+    const splitMarkerActive = await chainAnchorRuleActive()
+
     // For simplicity, consolidate all low-value UTXOs into a single transaction if possible
     // If too many inputs, split into multiple transactions
     const txids: string[] = []
@@ -1198,8 +1228,10 @@ class WalletManager {
       }
       // Add a dummy output to estimate size
       tx.to(outAddress, Number(totalValue))
-      // A dummy split marker rides the estimate too, so the fee covers
-      // the 34 bytes it adds (ADR 004 rule 1).
+      // A dummy split marker rides the estimate on both sides of the
+      // activation boundary (ADR 004 rule 1, DEV-630): pre-activation
+      // the real chunk below carries none, so the 34 marker bytes become
+      // fee headroom — a safe over-estimate, never an under-cover.
       tx.addSplitMarker()
       const estimatedSize = tx.estimatedSize
       const fee = BigInt(estimatedSize * 2)
@@ -1211,9 +1243,13 @@ class WalletManager {
         continue
       }
       tx.to(outAddress, Number(outputValue))
-      // ADR 004 rule 1: the split marker is the last output of every
-      // send; its value (-2) is excluded from the SDK's value sums.
-      tx.addSplitMarker()
+      // ADR 004 rule 1, gated to the activation (DEV-630): the split
+      // marker is the last output only while the chain-anchor and
+      // split-marker rule is active; its value (-2) is excluded from
+      // the SDK's value sums.
+      if (splitMarkerActive) {
+        tx.addSplitMarker()
+      }
       // Rules 2 and 3: one signing funnel for every tx path
       // (wallet-signing).
       await signWithAdr004Gates(tx, this.wallet.signingKey)

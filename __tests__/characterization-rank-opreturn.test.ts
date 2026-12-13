@@ -161,7 +161,7 @@ describe('craftRankOutput script shape', () => {
 })
 
 describe('craftRankTx transaction shape', () => {
-  it('paid vote, neutral rides, change before the trailing split marker', async () => {
+  it('pre-activation: paid vote, neutral rides, change last, no marker', async () => {
     const { wm } = managerWithUtxos([
       { value: '40000000' },
       { value: '40000000' },
@@ -185,18 +185,55 @@ describe('craftRankTx transaction shape', () => {
       ],
       String(RANK_OUTPUT_MIN_VALUE),
     )
-    // Output order: paid rank, neutral rank, change to self, marker last.
-    expect(tx.outputs.map(o => o.satoshis)).toEqual([
-      100000000, 0, 19998828, -2,
-    ])
+    // Output order: paid rank, neutral rank, change to self. The fixture
+    // pins the gate inactive (DEV-630): the node rejects the marker's -2
+    // output pre-activation (bad-txns-vout-negative), so no marker rides
+    // the vote; the change value is what it is with the marker too (the
+    // SDK computes it from the pre-marker estimate either way).
+    expect(tx.outputs.map(o => o.satoshis)).toEqual([100000000, 0, 19998828])
     expect(tx.outputs[0]!.script.toHex().startsWith('6a0452414e4b')).toBe(true)
     expect(tx.outputs[1]!.script.toHex().startsWith('6a0452414e4b')).toBe(true)
-    expect(tx.outputs[3]!.script.toHex()).toBe(SPLIT_MARKER_SCRIPT_HEX)
+    expect(
+      tx.outputs.some(o => o.script.toHex() === SPLIT_MARKER_SCRIPT_HEX),
+    ).toBe(false)
     expect(tx.verify()).toBe(true)
     // Inputs stop once inputAmount passes RANK_OUTPUT_MIN_VALUE: three
     // 40M UTXOs enter (120M > 100M), a fourth would be skipped.
     expect(tx.inputs.length).toBe(3)
     expect(spent.length).toBe(3)
+  })
+
+  it('post-activation: the split marker rides last (DEV-630)', async () => {
+    const { wm } = managerWithUtxos([
+      { value: '40000000' },
+      { value: '40000000' },
+      { value: '40000000' },
+    ])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
+    const craftRankTx = helper<
+      (
+        ranks: Array<Record<string, unknown>>,
+        voteAmountXPI: string,
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
+    >(wm, 'craftRankTx')
+    const [tx] = await craftRankTx(
+      [
+        { sentiment: 'positive', platform: 'twitter', profileId: 'alice' },
+        { sentiment: 'neutral', platform: 'twitter', profileId: 'bob' },
+      ],
+      String(RANK_OUTPUT_MIN_VALUE),
+    )
+    // Output order: paid rank, neutral rank, change to self, marker last.
+    expect(tx.outputs.map(o => o.satoshis)).toEqual([
+      100000000, 0, 19998828, -2,
+    ])
+    expect(tx.outputs[3]!.script.toHex()).toBe(SPLIT_MARKER_SCRIPT_HEX)
+    expect(tx.verify()).toBe(true)
   })
 
   it('input selection stops at the threshold even with more UTXOs available', async () => {
@@ -277,11 +314,12 @@ describe('craftRankTx transaction shape', () => {
 })
 
 describe('craftRankTx gate interaction', () => {
-  it('builds and verifies with the chain-anchor gate inactive (no anchor, no fork pin)', async () => {
+  it('builds and verifies with the chain-anchor gate inactive: no anchor, no fork pin, no marker', async () => {
     // setChainAnchorGateOverride({active:false}) is applied by the fixture;
     // today's wall clock is before the activation margin anyway, but the
     // override pins the state so this suite cannot start failing at the
-    // activation boundary.
+    // activation boundary. DEV-630: an inactive gate also means no split
+    // marker, so the change output closes the vote.
     const { wm } = managerWithUtxos([{ value: '200000000' }])
     const craftRankTx = helper<
       (
@@ -299,7 +337,33 @@ describe('craftRankTx gate interaction', () => {
       String(RANK_OUTPUT_MIN_VALUE),
     )
     expect(tx.verify()).toBe(true)
+    expect(tx.outputs.at(-1)!.satoshis).not.toBe(-2)
+    expect(
+      tx.outputs.some(o => o.script.toHex() === SPLIT_MARKER_SCRIPT_HEX),
+    ).toBe(false)
+  })
+
+  it('with the gate active the vote closes with the split marker', async () => {
+    const { wm } = managerWithUtxos([{ value: '200000000' }])
+    setChainAnchorGateOverride({ active: true, network: 'regtest' })
+    const craftRankTx = helper<
+      (
+        ranks: Array<Record<string, unknown>>,
+        voteAmountXPI: string,
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
+    >(wm, 'craftRankTx')
+    const [tx] = await craftRankTx(
+      [{ sentiment: 'positive', platform: 'twitter', profileId: 'alice' }],
+      String(RANK_OUTPUT_MIN_VALUE),
+    )
+    expect(tx.verify()).toBe(true)
     expect(tx.outputs.at(-1)!.satoshis).toBe(-2)
+    expect(tx.outputs.at(-1)!.script.toHex()).toBe(SPLIT_MARKER_SCRIPT_HEX)
   })
 })
 
