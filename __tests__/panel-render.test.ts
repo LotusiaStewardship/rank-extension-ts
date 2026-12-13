@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
 /**
- * Render: the panel pages (DEV-631).
+ * Render: the panel pages (DEV-631) and the shell's notice band (DEV-648).
  *
  * The Overview gate mounts the page once per contract state and proves the
  * state's expression renders: the region panel for loading, empty, error,
- * and offline; the cached rows under the last-sync note for stale; the two
- * notices for unauthenticated and insufficient-funds; and the ready rows
- * with the revealed aggregate on each row the user's own vote created.
- * The Settings gate pins the restore action's disabled-until-valid rule
- * and the About version; the Curation gate pins the sub-fields' dependency
- * on the hide toggle, the ratio sub-field's dependency on the
- * positive-vote exemption switch, and the Saved flash. No copy may carry
- * an em dash.
+ * and offline, offline beside the notice frame 21 draws; the cached rows
+ * under the last-sync note for stale; and the ready rows with the revealed
+ * aggregate on each row the user's own vote created. The unregistered and
+ * low-balance notices belong to the shell, so the band gate mounts the
+ * panel itself and proves each notice stands in the band above the nav on
+ * the shell's own reads, clears when its condition clears, and stays quiet
+ * while both hold. The Settings gate pins the restore action's
+ * disabled-until-valid rule and the About version; the Curation gate pins
+ * the sub-fields' dependency on the hide toggle, the ratio sub-field's
+ * dependency on the positive-vote exemption switch, and the Saved flash.
+ * No copy may carry an em dash.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -19,6 +22,7 @@ import { createApp, nextTick, ref, shallowRef } from 'vue'
 import type { App } from 'vue'
 import { SURFACE_STATES } from '@lotusia/ui'
 import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
+import Panel from '@/components/layouts/Panel.vue'
 import OverviewPage from '@/components/pages/panel/OverviewPage.vue'
 import WalletPage from '@/components/pages/panel/WalletPage.vue'
 import CurationPage from '@/components/pages/panel/CurationPage.vue'
@@ -57,11 +61,19 @@ const testStore = vi.hoisted(() => {
 
 const walletSend = vi.hoisted(() => vi.fn())
 const instanceSend = vi.hoisted(() => vi.fn())
+const panelSend = vi.hoisted(() => vi.fn())
+
+/** The storage watchers the shell attaches, fired by the tests to move the stores */
+const storeWatchers = vi.hoisted(() => ({
+  balance: null as ((value: unknown) => void) | null,
+  registered: null as ((value: unknown) => void) | null,
+  voteAmount: null as ((value: unknown) => void) | null,
+}))
 
 vi.mock('@/entrypoints/background/messaging', () => ({
   walletMessaging: { sendMessage: walletSend },
   instanceMessaging: { sendMessage: instanceSend },
-  panelMessaging: { sendMessage: vi.fn() },
+  panelMessaging: { sendMessage: panelSend },
 }))
 
 vi.mock('@/entrypoints/background/stores/instance', () => ({
@@ -73,6 +85,12 @@ vi.mock('@/entrypoints/background/stores/instance', () => ({
     })),
     getRegisterStatus: vi.fn(async () => true),
     getInstanceId: vi.fn(async () => 'instance-id'),
+    registeredStorageItem: {
+      watch: vi.fn((cb: (value: unknown) => void) => {
+        storeWatchers.registered = cb
+        return () => {}
+      }),
+    },
   },
 }))
 
@@ -86,6 +104,10 @@ vi.mock('@/entrypoints/background/stores/settings', () => {
     setValue: async (next: { name: string; value: string }) => {
       testStore.settingsValues[next.name] = next.value
     },
+    watch: vi.fn((cb: (value: unknown) => void) => {
+      storeWatchers.voteAmount = cb
+      return () => {}
+    }),
   })
   return {
     DefaultExtensionSettings: {
@@ -119,7 +141,7 @@ vi.mock('@/entrypoints/background/stores/settings', () => {
       },
     },
     settingsStore: {
-      getVoteAmountSatoshis: async () => '100000000',
+      getVoteAmountSatoshis: vi.fn(async () => '100000000'),
       voteAmountStorageItem: setting('voteAmount'),
       autoBlurPostsStorageItem: setting('autoBlurPosts'),
       autoHideProfilesStorageItem: setting('autoHideProfiles'),
@@ -138,6 +160,17 @@ vi.mock('@/entrypoints/background/modules/wallet', () => ({
   },
   WalletBuilder: {
     isValidSeedPhrase: vi.fn((phrase: string) => phrase === VALID_PHRASE),
+  },
+}))
+
+vi.mock('@/entrypoints/background/stores/wallet', () => ({
+  walletStore: {
+    balanceStorageItem: {
+      watch: vi.fn((cb: (value: unknown) => void) => {
+        storeWatchers.balance = cb
+        return () => {}
+      }),
+    },
   },
 }))
 
@@ -209,6 +242,11 @@ const fetchNetworkError = async () => {
 beforeEach(() => {
   walletSend.mockReset()
   instanceSend.mockReset()
+  panelSend.mockReset()
+  panelSend.mockResolvedValue([])
+  storeWatchers.balance = null
+  storeWatchers.registered = null
+  storeWatchers.voteAmount = null
   walletSend.mockImplementation(async (type: string) => {
     if (type === 'popup:loadWalletState') {
       return { ...testStore.walletState }
@@ -271,6 +309,10 @@ describe('OverviewPage renders every contract state', () => {
         })
         expect(el.textContent).toContain('Votes not updated.')
         expect(el.textContent).toContain('Retry')
+        // The offline notice frame 21 draws beside the standing figures
+        expect(el.textContent).toContain(
+          'Showing the figures from your last sync.',
+        )
       } else if (state === 'stale') {
         // One row refreshes, the next fails at the API: cache stands, note shows
         stubFetch([
@@ -310,11 +352,10 @@ describe('OverviewPage renders every contract state', () => {
         await vi.waitFor(() => {
           expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
         })
-        expect(el.textContent).toContain(
+        // The unregistered notice stands in the shell's band, not the page
+        expect(el.textContent).not.toContain(
           'Register to join the news bulletin, engagement rewards, and the onboarding fund.',
         )
-        const cta = el.querySelector('a[href="#settings"]')
-        expect(cta?.textContent).toContain('Register in Settings')
       } else {
         // insufficient-funds: the spendable balance sits below the vote amount
         const provides = shellProvides([])
@@ -328,7 +369,8 @@ describe('OverviewPage renders every contract state', () => {
         await vi.waitFor(() => {
           expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
         })
-        expect(el.textContent).toContain('Receive Lotus to vote again.')
+        // The low-balance notice stands in the shell's band, not the page
+        expect(el.textContent).not.toContain('Receive Lotus to vote again.')
       }
       // The house rule, checked on every state's render
       expect(el.textContent).not.toContain('\u2014')
@@ -368,6 +410,122 @@ describe('OverviewPage renders ready', () => {
     )
     expect(el.textContent).toContain(memberSince)
     expect(el.textContent).toContain('100 XPI')
+    expect(el.textContent).not.toContain('\u2014')
+  })
+})
+
+describe('Panel renders the notice band above the nav', () => {
+  it('stands the unregistered notice in the band, above the nav, with its info tone', async () => {
+    vi.mocked(
+      (await import('@/entrypoints/background/stores/instance'))
+        .instanceStore.getRegisterStatus,
+    ).mockResolvedValueOnce(false)
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="panel-notices"]')).toBeTruthy()
+    })
+    const band = el.querySelector('[data-testid="panel-notices"]')!
+    expect(band.textContent).toContain(
+      'Register to join the news bulletin, engagement rewards, and the onboarding fund.',
+    )
+    const notice = band.querySelector('aside')!
+    expect(notice.getAttribute('aria-label')).toBe('Registration notice')
+    expect(notice.className).toContain('l-inline-notice--info')
+    const cta = band.querySelector('a[href="#settings"]')
+    expect(cta?.textContent).toContain('Register in Settings')
+    // The band is anchored above the nav, ahead of the four destinations
+    const nav = el.querySelector('nav')!
+    expect(
+      band.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    // The page below keeps its own ledger region, empty under an empty ledger
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
+    })
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('stands the unregistered notice when the registration read fails', async () => {
+    vi.mocked(
+      (await import('@/entrypoints/background/stores/instance'))
+        .instanceStore.getRegisterStatus,
+    ).mockRejectedValueOnce(new Error('store down'))
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="panel-notices"]')).toBeTruthy()
+    })
+    expect(
+      el.querySelector('[data-testid="panel-notices"]')!.textContent,
+    ).toContain(
+      'Register to join the news bulletin, engagement rewards, and the onboarding fund.',
+    )
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('stands the low-balance notice with its warning tone and clears it when the balance recovers', async () => {
+    walletSend.mockImplementation(async (type: string) => {
+      if (type === 'popup:loadWalletState') {
+        return {
+          ...testStore.walletState,
+          balance: { total: '50000000', spendable: '50000000' },
+        }
+      }
+      if (type === 'popup:needsUtxoConsolidation') {
+        return false
+      }
+      return undefined
+    })
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="panel-notices"]')).toBeTruthy()
+    })
+    const band = el.querySelector('[data-testid="panel-notices"]')!
+    expect(band.textContent).toContain('Receive Lotus to vote again.')
+    const notice = band.querySelector('aside')!
+    expect(notice.getAttribute('aria-label')).toBe('Funds notice')
+    expect(notice.className).toContain('l-inline-notice--warning')
+    // The balance lands in storage from the background; the notice clears in place
+    storeWatchers.balance?.({
+      total: '12480000000',
+      spendable: '12480000000',
+    })
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="panel-notices"]')).toBeNull()
+    })
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('follows the vote amount when storage moves it, standing and clearing the band', async () => {
+    // Spendable 1.5 XPI covers the 1 XPI default vote amount: no band
+    walletSend.mockImplementation(async (type: string) => {
+      if (type === 'popup:loadWalletState') {
+        return {
+          ...testStore.walletState,
+          balance: { total: '150000000', spendable: '150000000' },
+        }
+      }
+      if (type === 'popup:needsUtxoConsolidation') {
+        return false
+      }
+      return undefined
+    })
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
+    })
+    expect(el.querySelector('[data-testid="panel-notices"]')).toBeNull()
+    // Curation saves a 2 XPI vote amount; the shell re-reads and the band stands
+    vi.mocked(
+      (await import('@/entrypoints/background/stores/settings'))
+        .settingsStore.getVoteAmountSatoshis,
+    ).mockResolvedValueOnce('200000000')
+    storeWatchers.voteAmount?.(undefined)
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="panel-notices"]')).toBeTruthy()
+    })
+    expect(
+      el.querySelector('[data-testid="panel-notices"]')!.textContent,
+    ).toContain('Receive Lotus to vote again.')
     expect(el.textContent).not.toContain('\u2014')
   })
 })

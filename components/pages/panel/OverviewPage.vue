@@ -5,8 +5,10 @@
  * each row the user's vote created, registration, and wallet health, under
  * the seven-state contract: the ledger region swaps for `LStatePanel` in
  * loading, empty, offline, and error, stale keeps the cached aggregates
- * under a last-sync note, and unauthenticated and insufficient-funds
- * render as the notices their contract tones ask for.
+ * under a last-sync note, and the offline state carries the notice frame
+ * 21 draws beside the standing figures. The unregistered and low-balance
+ * notices stand in the shell's band above the nav (DEV-648); the page no
+ * longer renders its own copies.
  *
  * No trending, no public ranks, no leaderboards: the ledger is the user's
  * own votes, and the aggregate appears only because the user's own vote
@@ -91,12 +93,6 @@ const pageState = computed<SurfaceStateOrReady>(() =>
 const ledgerState = computed<SurfaceStateOrReady>(() =>
   resolveLedgerRegionState(facts.value),
 )
-/** The unregistered notice stands whenever the instance is unregistered */
-const showRegistrationNotice = computed(
-  () => !loading.value && !registered.value,
-)
-/** The low-balance notice stands whenever the next vote would fail */
-const showFundsNotice = computed(() => !loading.value && !funded.value)
 /** The ledger rows, newest first, with the row's own presentation */
 const rows = computed(() =>
   [...ledgerEntries.value].reverse().map(entry => {
@@ -277,24 +273,14 @@ watch(
       </p>
     </header>
 
+    <!-- The offline notice frame 21 draws: the figures above stand, the
+         ledger region below says why they did not move -->
     <LInlineNotice
-      v-if="showRegistrationNotice"
-      label="Registration notice"
-      eyebrow="Stewardship"
-      claim="Register to join the news bulletin, engagement rewards, and the onboarding fund."
-    >
-      <template #cta>
-        <a class="l-inline-notice__cta" href="#settings">Register in Settings</a>
-      </template>
-    </LInlineNotice>
-
-
-    <LInlineNotice
-      v-if="showFundsNotice"
-      label="Funds notice"
-      eyebrow="Low balance"
+      v-if="ledgerState === 'offline'"
+      label="Connection"
+      eyebrow="Offline"
       tone="warning"
-      claim="Your spendable balance is below your vote amount. Receive Lotus to vote again."
+      claim="Showing the figures from your last sync."
     />
 
     <div class="grid grid-cols-2 gap-2">
