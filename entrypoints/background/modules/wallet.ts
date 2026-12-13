@@ -6,7 +6,6 @@ import type {
 } from 'xpi-ts/lib/lokad'
 import type { Buffer } from 'buffer/'
 import type {
-  BlockchainInfo,
   OutPoint,
   ScriptEndpoint,
   ScriptUtxos,
@@ -83,7 +82,7 @@ import {
 } from '@/entrypoints/background/modules/wallet-lifecycle'
 import {
   chainAnchorRuleActive,
-  setChainAnchorTipProvider,
+  setChainAnchorTipStateSource,
 } from '@/utils/chain-anchor'
 const { saveChainState, saveMutableWalletState, loadWalletState } = walletStore
 /**
@@ -125,6 +124,10 @@ type Wallet = {
   balance: WalletBalance
   tipHeight: number
   tipHash: string
+  /** Timestamp of the tip block (DEV-669 chain state) */
+  tipTimestamp: number
+  /** Chronik-served median-time-past of the tip block (DEV-669) */
+  medianTimestamp: number
 }
 /**
  * Static methods used by popup and potentially elsewhere
@@ -212,6 +215,8 @@ class WalletBuilder {
       balance,
       tipHeight: 0,
       tipHash: '',
+      tipTimestamp: 0,
+      medianTimestamp: 0,
     }
   }
   /** Generates a new random BIP39 mnemonic phrase */
@@ -357,17 +362,32 @@ class WalletManager {
     )
     return tx.estimatedSize >= WALLET_MAX_TX_SIZE
   }
-  /** Blockchain state, updated by `handleWsBlockConnected` */
+  /**
+   * Blockchain state (the tip block: height, hash, timestamp, and
+   * chronik's node-served median-time-past), updated by
+   * `handleWsBlockConnected` and the chain-state resyncs. This getter is
+   * the RAM copy the chain-anchor gate reads (DEV-669): the manager
+   * hands it to the gate as a getter at init.
+   */
   get chainState(): ChainState {
     return {
       tipHeight: this.wallet.tipHeight,
       tipHash: this.wallet.tipHash,
+      tipTimestamp: this.wallet.tipTimestamp,
+      medianTimestamp: this.wallet.medianTimestamp,
     }
   }
   /** Set the blockchain state from the Chronik API */
-  set chainState({ tipHeight, tipHash }: BlockchainInfo) {
+  set chainState({
+    tipHeight,
+    tipHash,
+    tipTimestamp,
+    medianTimestamp,
+  }: ChainState) {
     this.wallet.tipHeight = tipHeight
     this.wallet.tipHash = tipHash
+    this.wallet.tipTimestamp = tipTimestamp
+    this.wallet.medianTimestamp = medianTimestamp
   }
   /** Wallet state that gets saved to localStorage when changed */
   get mutableWalletState(): MutableWalletState {
@@ -401,16 +421,20 @@ class WalletManager {
       balance: this.balance,
       tipHeight: this.wallet.tipHeight,
       tipHash: this.wallet.tipHash,
+      tipTimestamp: this.wallet.tipTimestamp,
+      medianTimestamp: this.wallet.medianTimestamp,
     }
   }
   /**
    * Initializes the wallet by:
    * 1. Loading saved wallet state from localStorage
    * 2. Reconstructing wallet object from saved state
-   * 3. Initializing Chronik API client, script endpoint and WebSocket
-   * 4. Resetting UTXO cache and saving updated wallet state
-   * 5. Setting up WebSocket subscription for wallet script
-   * 6. Starting the websocket keep-alive supervisor (wallet-lifecycle)
+   * 3. Wiring the chain-anchor gate to this manager's chain-state getter
+   * 4. Initializing Chronik API client, script endpoint and WebSocket
+   * 5. Resyncing the chain state against the REST tip (DEV-669)
+   * 6. Resetting UTXO cache and saving updated wallet state
+   * 7. Setting up WebSocket subscription for wallet script
+   * 8. Starting the websocket keep-alive supervisor (wallet-lifecycle)
    *
    * A previous init attempt that died mid-way is torn down first, so the
    * call is safe to repeat (the runtime is rebuilt, never duplicated).
@@ -446,13 +470,16 @@ class WalletManager {
       balance: walletState.balance,
       tipHeight: walletState.tipHeight,
       tipHash: walletState.tipHash,
+      tipTimestamp: walletState.tipTimestamp,
+      medianTimestamp: walletState.medianTimestamp,
     }
+    // The chain-anchor gate (utils/chain-anchor) reads THIS manager's
+    // chain-state getter — the RAM copy kept fresh by the resyncs below
+    // and by BlockConnected — so a send resolves the gate with no
+    // network round-trip (DEV-669).
+    setChainAnchorTipStateSource(() => this.chainState)
     // initialize Chronik API, scriptEndpoint, and WebSocket
     this.chronik = new ChronikClient(WALLET_CHRONIK_URL)
-    // The chain-anchor gate (utils/chain-anchor) consults this client for
-    // the tip and the last 11 block timestamps, so its median-time-past
-    // signal follows the same backend the extension broadcasts through.
-    setChainAnchorTipProvider(this.chronik)
     this.scriptEndpoint = this.chronik.script('p2pkh', this.scriptPayload)
     this.ws = this.chronik.ws({
       autoReconnect: true,
@@ -470,10 +497,11 @@ class WalletManager {
       },
       onReconnect: this.handleWsReconnect,
     })
-    // fetch latest chain state from Chronik API if existing values are default
-    if (!this.wallet.tipHeight && !this.wallet.tipHash) {
-      await this.updateChainState()
-    }
+    // resync the chain state against the REST tip: the persisted copy is
+    // as fresh as the last persist (the service worker's RAM dies with
+    // it), so every init refreshes tip height, hash, timestamp, and the
+    // node-served median-time-past before the wallet serves (DEV-669).
+    await this.updateChainState()
     // reconcile wallet state by removing spent UTXOs and adding new UTXOs
     await this.resetUtxoCache()
     // Save mutable wallet state
@@ -507,15 +535,28 @@ class WalletManager {
       }
       this.ws.close()
     }
-    // The gate's tip provider pointed at this manager's chronik client;
-    // with no live client left, later gate calls degrade to the offline
-    // wall-clock fallback until the next `init` wires a fresh provider.
-    setChainAnchorTipProvider(null)
+    // The gate's chain-state source pointed at this manager's RAM copy;
+    // with no live manager runtime left, later gate calls degrade to the
+    // offline wall-clock fallback until the next `init` wires a fresh
+    // source.
+    setChainAnchorTipStateSource(null)
   }
-  /** Update the wallet's chain state from the Chronik API */
+  /**
+   * Resync the wallet's chain state against the REST tip: one
+   * blockchainInfo fetch for the tip hash and height, then one tip-block
+   * fetch for its timestamp and chronik's node-served median-time-past.
+   * Run at init, on websocket reconnect, and on a block disconnect
+   * (DEV-669).
+   */
   private updateChainState = async () => {
     const blockchainInfo = await this.chronik.blockchainInfo()
-    this.chainState = blockchainInfo
+    const tipBlock = await this.chronik.block(blockchainInfo.tipHash)
+    this.chainState = {
+      tipHeight: blockchainInfo.tipHeight,
+      tipHash: blockchainInfo.tipHash,
+      tipTimestamp: Number(tipBlock.blockInfo.timestamp),
+      medianTimestamp: Number(tipBlock.blockDetails.medianTimestamp),
+    }
     return await saveChainState(this.chainState)
   }
   /**
@@ -541,6 +582,11 @@ class WalletManager {
       case 'BlockConnected':
         this.queue.pending.push([this.handleWsBlockConnected, msg.blockHash])
         break
+      case 'BlockDisconnected':
+        // A reorg removed a block: the ws payload carries only the
+        // removed hash, so the chain state resyncs against the REST tip.
+        this.queue.pending.push([this.handleWsBlockDisconnected, undefined])
+        break
       default:
         // always return when no handler to push to queue
         return
@@ -550,18 +596,29 @@ class WalletManager {
     return this.processEventQueue()
   }
   /**
-   * Handle the websocket reconnecting: rebuild the UTXO cache through the
-   * queue. The chronik client resubscribes every stored subscription on
-   * reconnect (failoverProxy connectWs), so only the cache is stale.
+   * Handle the websocket reconnecting: resync the chain state and
+   * rebuild the UTXO cache through the queue. The chronik client
+   * resubscribes every stored subscription on reconnect (failoverProxy
+   * connectWs), so the chain state (blocks missed while disconnected)
+   * and the cache are what is stale.
    */
   private handleWsReconnect = async (): Promise<void> => {
     console.warn('chronik websocket reconnected')
-    this.queue.pending.push([this.resetUtxoCacheAfterReconnect, undefined])
+    this.queue.pending.push([this.resyncAfterReconnect, undefined])
     return this.processEventQueue()
   }
-  /** Queued UTXO-cache rebuild after a websocket reconnect */
-  private resetUtxoCacheAfterReconnect: EventProcessor = async () => {
+  /** Queued chain-state resync + UTXO-cache rebuild after a reconnect */
+  private resyncAfterReconnect: EventProcessor = async () => {
+    await this.updateChainState()
     await this.resetUtxoCache()
+  }
+  /**
+   * Handles when a block is disconnected from the chain (a reorg): the
+   * ws payload carries only the removed hash, so the chain state
+   * resyncs against the REST tip (DEV-669).
+   */
+  private handleWsBlockDisconnected: EventProcessor = async () => {
+    await this.updateChainState()
   }
   /**
    * Starts (or joins) the queue drain. The drain lives in wallet-queue
@@ -706,10 +763,15 @@ class WalletManager {
   /**
    * Handles when a block is connected to the blockchain
    * @param data String containing the block hash
-   * @returns void after updating the wallet's tip height and hash
+   * @returns void after updating the wallet's tip height, hash,
+   * timestamp, and the node-served median-time-past
    */
   private handleWsBlockConnected: EventProcessor = async (data: EventData) => {
     const blockHash = data as string
+    // The ws payload carries the block hash only, so this REST fetch
+    // serves the whole tip block state: height and timestamp from
+    // blockInfo, chronik's node-computed median-time-past from
+    // blockDetails (DEV-669).
     const block = await this.chronik.block(blockHash)
     console.log(
       `BlockConnected: updating tip height to ${block.blockInfo.height} with tipHash ${blockHash}`,
@@ -717,6 +779,8 @@ class WalletManager {
     this.chainState = {
       tipHeight: block.blockInfo.height,
       tipHash: blockHash,
+      tipTimestamp: Number(block.blockInfo.timestamp),
+      medianTimestamp: Number(block.blockDetails.medianTimestamp),
     }
     // save blockchain state to localStorage and return
     return await saveChainState(this.chainState)

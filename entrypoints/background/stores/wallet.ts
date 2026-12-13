@@ -41,12 +41,28 @@ export type WalletState = {
   balance: WalletBalance
   tipHeight: WxtStorageValueNumber
   tipHash: WxtStorageValueString
+  /** Timestamp of the tip block (DEV-669 chain state) */
+  tipTimestamp: WxtStorageValueNumber
+  /**
+   * Median-time-past of the last 11 blocks, served by chronik per block
+   * (DEV-669 chain state); the chain-anchor gate reads the stored value
+   */
+  medianTimestamp: WxtStorageValueNumber
 }
-export type ChainState = Pick<WalletState, 'tipHeight' | 'tipHash'>
+export type ChainState = Pick<
+  WalletState,
+  'tipHeight' | 'tipHash' | 'tipTimestamp' | 'medianTimestamp'
+>
 export type MutableWalletState = Pick<WalletState, 'utxos' | 'balance'>
 export type UIWalletState = Omit<
   WalletState,
-  'seedPhrase' | 'xPrivkey' | 'signingKey'
+  | 'seedPhrase'
+  | 'xPrivkey'
+  | 'signingKey'
+  // The tip block's own timestamp and the node-served median-time-past
+  // are chain-internal (DEV-669 gate input), never rendered by the UI
+  | 'tipTimestamp'
+  | 'medianTimestamp'
 >
 
 export const DefaultWalletState: WalletState = {
@@ -63,6 +79,8 @@ export const DefaultWalletState: WalletState = {
   },
   tipHeight: 0,
   tipHash: '',
+  tipTimestamp: 0,
+  medianTimestamp: 0,
 }
 
 class WalletStore {
@@ -141,6 +159,21 @@ class WalletStore {
         'local:wallet:tipHash',
         {
           init: () => '',
+        },
+      ),
+      // DEV-669 chain state: the tip block's own timestamp and chronik's
+      // node-served median-time-past, persisted so the chain-anchor gate
+      // reads storage through the manager instead of the network.
+      tipTimestamp: storage.defineItem<WxtStorageValueNumber>(
+        'local:wallet:tipTimestamp',
+        {
+          init: () => 0,
+        },
+      ),
+      medianTimestamp: storage.defineItem<WxtStorageValueNumber>(
+        'local:wallet:medianTimestamp',
+        {
+          init: () => 0,
         },
       ),
     }
@@ -279,6 +312,8 @@ class WalletStore {
             walletState[storeKey] = item.value as WxtStorageValueObject
             break
           case 'tipHeight':
+          case 'tipTimestamp':
+          case 'medianTimestamp':
             walletState[storeKey] = item.value as WxtStorageValueNumber
             break
           // default to string storage values

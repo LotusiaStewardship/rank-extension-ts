@@ -45,7 +45,10 @@ other surface observes outcomes.
 - **Upstream: the RANK API** (`rank-backend-ts` deployments). Authenticated
   through Protocol's BlockDataSig cycle; never sees keys.
 - **Upstream: chronik** (the chain indexer). Wallet subscribes and
-  broadcasts; the chain-anchor gate reads tips through it.
+  broadcasts, resyncs its stored chain state against the REST tip, and
+  reads the node-served median-time-past per block; the chain-anchor
+  gate resolves from that stored value, never from a per-send network
+  call.
 - **Peer: the dashboard** (`rank-dashboard`). Post-rebuild, the Curation
   and Wallet state a visitor sees there comes through the dashboard
   extension protocol (dashboard ADR-0011, protocol v1).

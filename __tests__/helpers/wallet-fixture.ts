@@ -75,6 +75,8 @@ export function managerWithUtxos(specs: UtxoSpec[]): {
     balance: { total: total.toString(), spendable: total.toString() },
     tipHeight: 150,
     tipHash: '',
+    tipTimestamp: 0,
+    medianTimestamp: 0,
   }
   return {
     wm,

@@ -1,6 +1,6 @@
 # Wallet context contract
 
-**Last updated:** 2026-12-12 (W2 rebuild, DEV-557)
+**Last updated:** 2026-12-12 (stored chain state, DEV-669)
 
 ## Responsibility
 
@@ -33,6 +33,16 @@ sees key material or signs anything.
   and signatures are `SIGHASH_ALL | SIGHASH_FORKID` only, with
   NONE and SINGLE refused by the SDK while the anchor is committed
   (structurally pinned in `__tests__/wallet-v2-signing.test.ts`).
+- **Chain state (DEV-669):** the stored latest block (tip height, hash,
+  timestamp, and chronik's node-served median-time-past), persisted
+  under `local:wallet:*` and held as a RAM copy in the wallet manager.
+  The copy refreshes on every BlockConnected (one REST fetch per event),
+  at init, and on websocket reconnect or block disconnect (a REST resync
+  against the tip). The chain-anchor gate reads the RAM copy, so a send
+  resolves the gate with no network round-trip; a stale stored value can
+  only report INACTIVE, and the wall-clock fallback with the 2-hour
+  margin applies only while no block state exists at all. Pinned in
+  `__tests__/wallet-v2-chain-state.test.ts`.
 - **Runtime subsystems (v2 rebuild, DEV-557):** the serialized event
   queue (`modules/wallet-queue.ts`; every websocket event, popup
   operation, and periodic reconciliation runs strictly one at a time),
@@ -69,7 +79,8 @@ sees key material or signs anything.
 - **`xpi-ts` (pinned release):** `Mnemonic`, `HDPrivateKey`, `Transaction`
   (split marker, chain anchor, fork id), lokad RANK codec, chain
   constants. Never re-implemented here.
-- **chronik:** tips, blocks, UTXO queries, broadcast, websocket events.
+- **chronik:** tips and blocks (the node-served median-time-past rides
+  the per-block fetch), UTXO queries, broadcast, websocket events.
 
 ### Exposes (downstream)
 

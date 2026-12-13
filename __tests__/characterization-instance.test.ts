@@ -242,6 +242,8 @@ describe('authorization expiry (420-block TTL)', () => {
       InstanceTools.isAuthorizationExpired(blockDataSig, {
         tipHeight: 520,
         tipHash: 'tip',
+        tipTimestamp: 0,
+        medianTimestamp: 0,
       }),
     ).toBe(false)
   })
@@ -251,6 +253,8 @@ describe('authorization expiry (420-block TTL)', () => {
       InstanceTools.isAuthorizationExpired(blockDataSig, {
         tipHeight: 521,
         tipHash: 'tip',
+        tipTimestamp: 0,
+        medianTimestamp: 0,
       }),
     ).toBe(true)
   })
@@ -260,6 +264,8 @@ describe('authorization expiry (420-block TTL)', () => {
       InstanceTools.isAuthorizationExpired(blockDataSig, {
         tipHeight: 90,
         tipHash: 'tip',
+        tipTimestamp: 0,
+        medianTimestamp: 0,
       }),
     ).toBe(false)
   })
