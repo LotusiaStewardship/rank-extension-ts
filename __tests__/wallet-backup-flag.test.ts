@@ -72,6 +72,20 @@ describe('backupConfirmedStorageItem', () => {
   })
 })
 
+describe('setBackupConfirmed (DEV-634)', () => {
+  it('writes the confirmation the onboarding flow sets', async () => {
+    await walletStore.setBackupConfirmed(true)
+    expect(await walletStore.getBackupConfirmed()).toBe(true)
+    expect(values.get('local:wallet:backupConfirmed')).toBe(true)
+  })
+
+  it('clears the flag through the same setter', async () => {
+    await walletStore.setBackupConfirmed(true)
+    await walletStore.setBackupConfirmed(false)
+    expect(await walletStore.getBackupConfirmed()).toBe(false)
+  })
+})
+
 describe('the flag stays outside the wallet state saves', () => {
   it('a wholesale wallet save does not write the backup flag', async () => {
     await walletStore.backupConfirmedStorageItem.setValue(true)

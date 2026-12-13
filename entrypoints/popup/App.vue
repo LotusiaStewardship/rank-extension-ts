@@ -4,7 +4,10 @@
  * pinned, body scrollable, one scroll and no tabs. The glance is the
  * home surface; Receive and Give open their pages and a quiet link
  * returns. The Open workspace footer button replaces the floating link
- * the base carried as a placeholder (DEV-629).
+ * the base carried as a placeholder (DEV-629). The first run (DEV-634)
+ * opens on the onboarding flow instead of the glance; an existing wallet
+ * skips the flow and the glance's backup reminder covers an unconfirmed
+ * backup.
  */
 /** Vue components */
 import { LApp, LLink } from '@lotusia/ui'
@@ -14,6 +17,7 @@ import GlanceFooter from '@/components/pages/popup/GlanceFooter.vue'
 import ReceiveLotusPage from '@/components/pages/ReceiveLotus.vue'
 import GiveLotusPage from '@/components/pages/GiveLotus.vue'
 import LoadingSpinnerMessage from '@/components/LoadingSpinnerMessage.vue'
+import Onboarding from './onboarding/Onboarding.vue'
 /** Types */
 import type {
   UIWalletState,
@@ -23,7 +27,7 @@ import type {
 import { walletMessaging } from '@/entrypoints/background/messaging'
 import { walletStore } from '@/entrypoints/background/stores/wallet'
 import { settingsStore } from '@/entrypoints/background/stores/settings'
-import { WalletBuilder } from '@/entrypoints/background/modules/wallet'
+import { resolveStartSurface } from './onboarding/state'
 import { isWalletEmpty } from './glance'
 import { openWorkspace } from './open-workspace'
 /**
@@ -52,6 +56,8 @@ const walletScriptPayload = shallowRef('')
 const loadingMessage = shallowRef('Initializing...')
 /** Which surface the body shows */
 const activePage = shallowRef<Page>('glance')
+/** Whether the first run opens on the onboarding flow */
+const showOnboarding = shallowRef(false)
 /** The configured vote price, in XPI, for the footer price line */
 const votePrice = shallowRef('100')
 /**
@@ -92,7 +98,7 @@ onMounted(() => {
       windowWidth.value = '380px'
     }
   })
-  initialize()
+  startSurface()
 })
 onMounted(async () => {
   // the footer price line reads the configured vote amount, in XPI
@@ -105,28 +111,18 @@ onMounted(async () => {
  * Functions
  */
 /**
- * Initializes the wallet by either using the provided seed phrase or generating a new one.
- * @param seedPhrase The optional seed phrase to use for wallet setup
+ * Decide which surface the popup opens on: a wallet with a seed goes
+ * straight to the glance (its backup reminder covers an unconfirmed
+ * backup); a first run enters the onboarding flow and no wallet is
+ * generated behind the user's back.
  */
-async function getWalletState(
-  seedPhrase?: string,
-): Promise<UIWalletState | undefined> {
-  // use the provided seed phrase to generate new walletState
-  if (seedPhrase) {
-    return await sendMessage('popup:initializeWallet', seedPhrase)
-  }
-  // check for existing seed phrase
+async function startSurface(): Promise<void> {
   const hasSeedPhrase = await walletStore.hasSeedPhrase()
-  // if no seed phrase, generate new seed and build walletState
-  if (!hasSeedPhrase) {
-    return await sendMessage(
-      'popup:initializeWallet',
-      WalletBuilder.newMnemonic().toString(),
-    )
+  if (resolveStartSurface(hasSeedPhrase) === 'onboarding') {
+    showOnboarding.value = true
+    return
   }
-  // load and return existing walletState; the background answers undefined
-  // while its wallet manager has no runtime (its init failed at startup)
-  return await sendMessage('popup:loadWalletState', undefined)
+  await initialize()
 }
 /**
  * Applies the provided wallet state to the Vue refs for runtime operation.
@@ -150,6 +146,31 @@ async function initialize(seedPhrase?: string): Promise<void> {
   walletBalance.value = walletState.balance
   walletScriptPayload.value = walletState.scriptPayload
 }
+/**
+ * Initializes the wallet by either using the provided seed phrase or loading
+ * the stored one. The onboarding flow initializes from its own phrase, so a
+ * first run never reaches the automatic generation the base carried.
+ * @param seedPhrase The optional seed phrase to use for wallet setup
+ */
+async function getWalletState(
+  seedPhrase?: string,
+): Promise<UIWalletState | undefined> {
+  // use the provided seed phrase to generate new walletState
+  if (seedPhrase) {
+    return await sendMessage('popup:initializeWallet', seedPhrase)
+  }
+  // load and return existing walletState; the background answers undefined
+  // while its wallet manager has no runtime (its init failed at startup)
+  return await sendMessage('popup:loadWalletState', undefined)
+}
+/**
+ * The onboarding flow finished: swap to the glance surface and load the
+ * wallet the flow just created.
+ */
+async function completeOnboarding(): Promise<void> {
+  showOnboarding.value = false
+  await initialize()
+}
 /** A failed open must not surface as an unhandled rejection in the popup */
 function openWorkspaceFromPopup(): void {
   openWorkspace().catch(e =>
@@ -160,49 +181,56 @@ function openWorkspaceFromPopup(): void {
 
 <template>
   <LApp class="popup-container w-full h-full">
-    <GlanceHeader :total-balance="walletBalance.total" />
-    <main class="hidden-scrollbar min-h-0 grow overflow-y-auto px-3 py-3">
-      <LoadingSpinnerMessage v-if="!initialized" :message="loadingMessage" />
-      <template v-else>
-        <Glance
-          v-if="activePage === 'glance'"
-          :address="walletAddress"
-          :balance="walletBalance"
-          :script-payload="walletScriptPayload"
+    <Onboarding v-if="showOnboarding" @complete="completeOnboarding" />
+    <template v-else>
+      <GlanceHeader :total-balance="walletBalance.total" />
+      <main class="hidden-scrollbar min-h-0 grow overflow-y-auto px-3 py-3">
+        <LoadingSpinnerMessage v-if="!initialized" :message="loadingMessage" />
+        <template v-else>
+          <Glance
+            v-if="activePage === 'glance'"
+            :address="walletAddress"
+            :balance="walletBalance"
+            :script-payload="walletScriptPayload"
+            @receive="activePage = 'receive'"
+            @give="activePage = 'give'"
+          />
+          <template v-else>
+            <div class="pb-1">
+              <LLink href="#glance" @click.prevent="activePage = 'glance'">
+                Back to the glance
+              </LLink>
+            </div>
+            <ReceiveLotusPage
+              v-if="activePage === 'receive'"
+              :address="walletAddress"
+            />
+            <GiveLotusPage
+              v-else
+              :spendable-balance="walletBalance.spendable"
+            />
+          </template>
+        </template>
+      </main>
+      <footer v-if="initialized && activePage === 'glance'" class="shrink-0">
+        <GlanceFooter
+          :empty="walletEmpty"
+          :price="votePrice"
           @receive="activePage = 'receive'"
           @give="activePage = 'give'"
+          @open-workspace="openWorkspaceFromPopup"
         />
-        <template v-else>
-          <div class="pb-1">
-            <LLink href="#glance" @click.prevent="activePage = 'glance'">
-              Back to the glance
-            </LLink>
-          </div>
-          <ReceiveLotusPage
-            v-if="activePage === 'receive'"
-            :address="walletAddress"
-          />
-          <GiveLotusPage
-            v-else
-            :spendable-balance="walletBalance.spendable"
-          />
-        </template>
-      </template>
-    </main>
-    <footer v-if="initialized && activePage === 'glance'" class="shrink-0">
-      <GlanceFooter
-        :empty="walletEmpty"
-        :price="votePrice"
-        @receive="activePage = 'receive'"
-        @give="activePage = 'give'"
-        @open-workspace="openWorkspaceFromPopup"
-      />
-    </footer>
+      </footer>
+    </template>
   </LApp>
 </template>
 
 <style lang="css">
 .popup-container {
+  /* the shell's children (header, main, footer, the onboarding flow)
+     position themselves as flex items of this fixed-size column */
+  display: flex;
+  flex-direction: column;
   min-width: v-bind(windowWidth);
   max-width: v-bind(windowWidth);
   min-height: v-bind(windowHeight);

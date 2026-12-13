@@ -192,6 +192,15 @@ class WalletStore {
   async getBackupConfirmed(): Promise<boolean> {
     return await this.backupConfirmedItem.getValue()
   }
+  /**
+   * Write the backup confirmation flag (DEV-634). The onboarding flow
+   * sets it once the user confirmed the backup; the glance's backup
+   * reminder reads the same flag and clears.
+   * @param confirmed - The new confirmation state
+   */
+  async setBackupConfirmed(confirmed: boolean) {
+    await this.backupConfirmedItem.setValue(confirmed)
+  }
   /** Returns `true` if a wallet has already been initialized, `false` otherwise */
   hasSeedPhrase = async () => {
     return Boolean(await this.wxtStorageItems.seedPhrase.getValue())
