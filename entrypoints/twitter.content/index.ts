@@ -34,6 +34,7 @@ import {
   VOTE_LEDGER_STORAGE_KEY,
   voteLedgerStore,
 } from '@/entrypoints/background/stores/vote-ledger'
+import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
 import { DEFAULT_RANK_THRESHOLD, DEFAULT_RANK_API } from '@/utils/constants'
 import {
   AVATAR_BADGE_ATTRIBUTE,
@@ -48,7 +49,7 @@ import {
   excerptFromText,
   stripAnchorForArticle,
   stripStateFromInputs,
-  voteDirectionFromMeta,
+  voteDirectionForStrip,
   xThemeFromBackgroundColor,
 } from './strip'
 import type { StripFailure, StripState } from './strip'
@@ -80,7 +81,7 @@ type StripIslandState = {
   casting: boolean
   /** The last failed cast, kept until a retry or a successful cast */
   failure: StripFailure | null
-  /** The persisted per-post vote metadata last seen for this post */
+  /** The persisted per-post vote metadata last seen for this post; the reveal's fallback behind the ledger */
   postMeta: PostMeta | null
   /** The derived strip state */
   state: StripState
@@ -233,6 +234,14 @@ export default defineContentScript({
     let BALANCE_SPENDABLE = (
       (await walletStore.balanceStorageItem.getValue()) as WalletBalance
     ).spendable
+    /**
+     * The own-vote ledger snapshot, loaded once here and kept fresh by the
+     * ledger watcher below (DEV-659). The strip's reveal derives from it
+     * synchronously, so a fresh page renders a prior vote revealed without
+     * waiting for the backend to re-index, and a successful cast reveals
+     * the moment the background appends the vote.
+     */
+    let LEDGER_ENTRIES: VoteLedgerEntry[] = await voteLedgerStore.getEntries()
     /** */
     const POST_CACHE: CachedPostMap = new Map()
     /** */
@@ -345,9 +354,16 @@ export default defineContentScript({
       if (!setting) return
       SETTINGS.autoHideIfDownvoted = setting.value === 'true'
     })
-    // The own-vote ledger is the avatar badge's reveal source (DEV-629,
-    // DEV-635): a vote appended anywhere re-derives every badge on screen.
-    storage.watch(VOTE_LEDGER_STORAGE_KEY, () => {
+    // The own-vote ledger is the reveal source for the avatar badge (DEV-629,
+    // DEV-635) and for the strip (DEV-659): the background appends it the
+    // instant a cast succeeds, before the rank API re-indexes. One watcher
+    // serves both consumers: take the fresh ledger, recompute every live
+    // strip island (the casting island carries its reveal from here on, and
+    // a first vote reveals the moment the append lands), then re-derive
+    // every badge on screen.
+    storage.watch(VOTE_LEDGER_STORAGE_KEY, newValue => {
+      LEDGER_ENTRIES = (newValue as VoteLedgerEntry[] | undefined) ?? []
+      refreshAllStrips()
       if (mode !== 'app') {
         return
       }
@@ -661,8 +677,10 @@ export default defineContentScript({
      * button and mounts as its next sibling, below the row; on the guest
      * surface (no action row) it anchors to the article itself. The
      * island's initial state comes from `refreshStripIsland`, reading the
-     * persisted per-post metadata and the cached tally, so a remounted
-     * island restores the wallet's cast vote and its reveal.
+     * own-vote ledger first and the persisted per-post metadata as the
+     * fallback, with the cached tally, so a fresh page or a remounted
+     * island restores the wallet's cast vote and its reveal without
+     * waiting for the backend to re-index.
      *
      * A marker attribute on the anchor keeps reprocessing from mounting a
      * second island on it.
@@ -756,9 +774,10 @@ export default defineContentScript({
     }
     /**
      * Recompute one island's rendered state from the current snapshot:
-     * surface mode, wallet readiness, spendable balance, the persisted
-     * vote, the cast phase, the last failure, and the cached tally. The
-     * mapping itself is the pure `stripStateFromInputs`.
+     * surface mode, wallet readiness, spendable balance, the user's own
+     * vote (the ledger first, the persisted metadata as the fallback), the
+     * cast phase, the last failure, and the cached tally. The mapping
+     * itself is the pure `stripStateFromInputs`.
      * @param island The island to recompute
      */
     function refreshStripIsland(island: StripIslandState): void {
@@ -769,7 +788,11 @@ export default defineContentScript({
         walletReady: SCRIPT_PAYLOAD !== '',
         spendableSats: BALANCE_SPENDABLE,
         voteAmountSats: SETTINGS.voteAmount,
-        voted: voteDirectionFromMeta(island.postMeta),
+        voted: voteDirectionForStrip(
+          LEDGER_ENTRIES,
+          island.postId,
+          island.postMeta,
+        ),
         casting: island.casting,
         failure: island.failure,
         counts: cached?.counts ?? null,
@@ -839,7 +862,14 @@ export default defineContentScript({
       direction: VoteDirection,
       island: StripIslandState,
     ): Promise<void> {
-      const recorded = voteDirectionFromMeta(island.postMeta)
+      // The recorded vote reads the same way the strip derives it (DEV-659):
+      // the ledger first, so a second press on the recorded direction stays
+      // a no-op even while the backend postMeta is still stale
+      const recorded = voteDirectionForStrip(
+        LEDGER_ENTRIES,
+        island.postId,
+        island.postMeta,
+      )
       if (recorded === direction) {
         return
       }

@@ -22,6 +22,7 @@
  */
 import type { RankTier, VoteDirection, VoteState } from '@lotusia/ui'
 import type { PostMeta } from '@/entrypoints/background/stores'
+import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
 import { toMinifiedPercent } from '@/utils/functions'
 import { Selector } from './dom'
 
@@ -419,4 +420,47 @@ export function voteDirectionFromMeta(
     return 'flag'
   }
   return null
+}
+
+/**
+ * The user's own vote direction on one post from the own-vote ledger, or
+ * null when the ledger carries no entry for the post. The ledger appends
+ * in cast order, so when a post carries several entries the newest one
+ * decides.
+ * @param entries The user's own votes, oldest first
+ * @param postId The voted post's platform id
+ */
+export function voteDirectionFromLedger(
+  entries: ReadonlyArray<Pick<VoteLedgerEntry, 'postId' | 'direction'>>,
+  postId: string,
+): VoteDirection | null {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index]
+    if (entry && entry.postId === postId) {
+      return entry.direction === 'positive' ? 'endorse' : 'flag'
+    }
+  }
+  return null
+}
+
+/**
+ * The strip's persisted vote for one post: the own-vote ledger first,
+ * because the background appends it the instant a cast succeeds while the
+ * backend postMeta stays stale until the rank API re-indexes; the
+ * persisted metadata as the fallback for votes the ledger does not carry
+ * (recorded before the ledger existed). This is the one `voted` input
+ * `stripStateFromInputs` reads.
+ * @param ledgerEntries The user's own votes, oldest first
+ * @param postId The post's platform id
+ * @param postMeta The persisted per-post metadata, as last cached
+ */
+export function voteDirectionForStrip(
+  ledgerEntries: ReadonlyArray<Pick<VoteLedgerEntry, 'postId' | 'direction'>>,
+  postId: string,
+  postMeta: PostMeta | null | undefined,
+): VoteDirection | null {
+  return (
+    voteDirectionFromLedger(ledgerEntries, postId) ??
+    voteDirectionFromMeta(postMeta)
+  )
 }

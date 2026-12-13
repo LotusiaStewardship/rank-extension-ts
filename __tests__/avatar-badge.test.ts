@@ -77,6 +77,26 @@ describe('avatarBadgeStateForProfile', () => {
     expect(avatarBadgeStateForProfile(oneVote, 'wren.okada')).toBe('revealed')
     expect(avatarBadgeStateForProfile(oneVote, 'm.graves')).toBe('neutral')
   })
+
+  it('an append re-derives the badge: neutral before the entry, revealed after', () => {
+    // The realtime contract the ledger watcher serves (DEV-635, DEV-659):
+    // the background appends on cast success, and the next derivation pass
+    // over the grown ledger reads the new state
+    expect(avatarBadgeStateForProfile(LEDGER, 'n.vale')).toBe('neutral')
+    const appended = [
+      ...LEDGER,
+      {
+        postId: '3',
+        profileId: 'n.vale',
+        direction: 'positive' as const,
+        amountSats: 100_000_000,
+        targetExcerpt: 'A first post by a new voice.',
+        timestamp: '2026-12-12T02:00:00.000Z',
+        txid: `${'c'.repeat(64)}`,
+      },
+    ]
+    expect(avatarBadgeStateForProfile(appended, 'n.vale')).toBe('revealed')
+  })
 })
 
 describe('avatarBadgeLabel', () => {

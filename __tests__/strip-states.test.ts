@@ -11,7 +11,9 @@
  * bands, X's rendered-theme detection, the mount anchor choice, the cast
  * error reduction that feeds the failure notice, and the two rulings that
  * shape the whole widget: only a first vote is blind, and a re-cast or a
- * failure preserves a prior reveal.
+ * failure preserves a prior reveal. The reveal's vote source itself is
+ * pinned too (DEV-659): the own-vote ledger first, the persisted post
+ * metadata as the fallback.
  *
  * Reference: entrypoints/twitter.content/strip.ts
  */
@@ -30,11 +32,14 @@ import {
   rankTierFromRatio,
   stripAnchorForArticle,
   stripStateFromInputs,
+  voteDirectionFromLedger,
+  voteDirectionForStrip,
   voteDirectionFromMeta,
   xThemeFromBackgroundColor,
 } from '@/entrypoints/twitter.content/strip'
 import type { StripInputs, StripState } from '@/entrypoints/twitter.content/strip'
 import type { PostMeta } from '@/entrypoints/background/stores'
+import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
 import { isSha256 } from '@/utils/functions'
 
 /** A funded, ready, unvoted app-surface snapshot: the resting baseline */
@@ -65,6 +70,13 @@ function postMetaFor(direction: 'endorse' | 'flag'): PostMeta {
 }
 
 const TALLY = { endorse: 24, flag: 3, ratio: 90 }
+
+/** The ledger fields the strip's vote derivation reads, one entry */
+function ledgerEntry(
+  overrides: Partial<Pick<VoteLedgerEntry, 'postId' | 'direction'>> = {},
+): Pick<VoteLedgerEntry, 'postId' | 'direction'> {
+  return { postId: 'post-1', direction: 'positive', ...overrides }
+}
 
 describe('stripStateFromInputs (the state the strip renders)', () => {
   it('rests blind on a funded wallet with no vote', () => {
@@ -472,5 +484,136 @@ describe('voteDirectionFromMeta (the persisted vote)', () => {
     expect(voteDirectionFromMeta(postMetaFor('flag'))).toBe('flag')
     expect(voteDirectionFromMeta(null)).toBeNull()
     expect(voteDirectionFromMeta(undefined)).toBeNull()
+  })
+})
+
+describe('voteDirectionFromLedger (the own-vote ledger read)', () => {
+  it('reads the direction of the newest entry for the post', () => {
+    expect(
+      voteDirectionFromLedger(
+        [
+          ledgerEntry({ postId: 'post-9', direction: 'negative' }),
+          ledgerEntry({ postId: 'post-1', direction: 'positive' }),
+        ],
+        'post-1',
+      ),
+    ).toBe('endorse')
+  })
+
+  it('lets a newer entry for the same post supersede an older one', () => {
+    expect(
+      voteDirectionFromLedger(
+        [
+          ledgerEntry({ direction: 'positive' }),
+          ledgerEntry({ direction: 'negative' }),
+        ],
+        'post-1',
+      ),
+    ).toBe('flag')
+  })
+
+  it('reads null when the ledger carries no entry for the post', () => {
+    expect(
+      voteDirectionFromLedger([ledgerEntry({ postId: 'post-9' })], 'post-1'),
+    ).toBeNull()
+    expect(voteDirectionFromLedger([], 'post-1')).toBeNull()
+  })
+})
+
+describe('voteDirectionForStrip (ledger first, metadata fallback)', () => {
+  it('derives the vote from the ledger entry alone', () => {
+    expect(
+      voteDirectionForStrip(
+        [ledgerEntry({ direction: 'negative' })],
+        'post-1',
+        null,
+      ),
+    ).toBe('flag')
+  })
+
+  it('falls back to the persisted metadata the ledger does not carry', () => {
+    expect(voteDirectionForStrip([], 'post-1', postMetaFor('endorse'))).toBe(
+      'endorse',
+    )
+    expect(voteDirectionForStrip([], 'post-1', null)).toBeNull()
+  })
+
+  it('prefers the ledger while the not-yet-reindexed metadata disagrees', () => {
+    // The DEV-659 shape: the cast succeeded and the ledger holds the vote,
+    // while the backend postMeta still reads the other direction or nothing
+    expect(
+      voteDirectionForStrip(
+        [ledgerEntry({ direction: 'positive' })],
+        'post-1',
+        postMetaFor('flag'),
+      ),
+    ).toBe('endorse')
+    expect(
+      voteDirectionForStrip(
+        [ledgerEntry({ direction: 'positive' })],
+        'post-1',
+        null,
+      ),
+    ).toBe('endorse')
+  })
+})
+
+describe('the strip reveal derives from the ledger (DEV-659)', () => {
+  it('renders the vote-confirmed reveal from a ledger entry with no cached tally', () => {
+    const voted = voteDirectionForStrip(
+      [ledgerEntry({ direction: 'positive' })],
+      'post-1',
+      null,
+    )
+    expect(stripStateFromInputs(restInputs({ voted }))).toEqual({
+      kind: 'revealed',
+      reveal: { direction: 'endorse', counts: null },
+    })
+  })
+
+  it('renders the full reveal once the tally is cached', () => {
+    const voted = voteDirectionForStrip(
+      [ledgerEntry({ direction: 'positive' })],
+      'post-1',
+      null,
+    )
+    expect(stripStateFromInputs(restInputs({ voted, counts: TALLY }))).toEqual(
+      {
+        kind: 'revealed',
+        reveal: { direction: 'endorse', counts: TALLY },
+      },
+    )
+  })
+
+  it('carries the ledger reveal through the cast-in-flight state the append lands in', () => {
+    // The background appends while the content script still reports the
+    // cast in flight, so the casting state must hold the ledger reveal and
+    // a first vote must not stay blind until the cast resolves
+    const voted = voteDirectionForStrip(
+      [ledgerEntry({ direction: 'positive' })],
+      'post-1',
+      null,
+    )
+    expect(
+      stripStateFromInputs(restInputs({ voted, casting: true })),
+    ).toEqual({
+      kind: 'casting',
+      reveal: { direction: 'endorse', counts: null },
+    })
+  })
+
+  it('falls back to the metadata reveal for a vote the ledger does not carry', () => {
+    const voted = voteDirectionForStrip([], 'post-1', postMetaFor('flag'))
+    expect(stripStateFromInputs(restInputs({ voted }))).toEqual({
+      kind: 'revealed',
+      reveal: { direction: 'flag', counts: null },
+    })
+  })
+
+  it('stays blind when neither the ledger nor the metadata carries a vote', () => {
+    const voted = voteDirectionForStrip([], 'post-1', null)
+    expect(stripStateFromInputs(restInputs({ voted }))).toEqual({
+      kind: 'rest',
+    })
   })
 })
