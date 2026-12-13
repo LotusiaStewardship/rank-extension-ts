@@ -51,7 +51,7 @@ Last verified: 2026-12-12
   content script, a page, a service, or a log line (ADR-0003 for v2.0
   storage parity; hardening is DEV-561).
 - **`@lotusia/theme` and `@lotusia/ui` are restricted npm packages at an
-  exact pin** (0.12.2). `.npmrc` maps the scope with no secret; CI binds
+  exact pin** (0.13.0). `.npmrc` maps the scope with no secret; CI binds
   `secrets.NPM_TOKEN`. Never commit a token, never ask for one. The
   `@lotusia/*` packages move as a fixed group: re-pinning a consumer is
   release work, not feature work.
