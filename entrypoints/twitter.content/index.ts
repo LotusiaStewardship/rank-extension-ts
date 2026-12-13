@@ -6,7 +6,7 @@
 import { createApp, reactive } from 'vue'
 import type { App } from 'vue'
 import { overlayTeleportTarget } from '@lotusia/ui'
-import type { VoteDirection, VoteState } from '@lotusia/ui'
+import type { VoteDirection } from '@lotusia/ui'
 import {
   createShadowRootUi,
   type ShadowRootContentScriptUi,
@@ -18,34 +18,64 @@ import type {
 import { Parser, Selector } from './dom'
 import {
   CACHE_POST_ENTRY_EXPIRE_TIME,
+  HOW_VOTING_URL,
   ISLAND_HOST_SELECTOR,
   OVERLAY_HOST_TAG,
-  VOTE_CONTROLS_HOST_TAG,
-  VOTE_ROW_MARKER_ATTRIBUTE,
+  RANK_STRIP_HOST_TAG,
+  STRIP_ANCHOR_MARKER_ATTRIBUTE,
 } from './constants'
 import type { PostMeta, ProfileMeta } from '@/entrypoints/background/stores'
 import { instanceStore } from '@/entrypoints/background/stores'
 import { walletMessaging } from '@/entrypoints/background/messaging'
+import type { WalletBalance } from '@/entrypoints/background/stores/wallet'
 import { walletStore } from '@/entrypoints/background/stores/wallet'
 import { settingsStore } from '@/entrypoints/background/stores/settings'
 import { DEFAULT_RANK_THRESHOLD, DEFAULT_RANK_API } from '@/utils/constants'
-import { isSha256, toMinifiedPercent, toSatoshiUnits } from '@/utils/functions'
+import { isSha256, toSatoshiUnits } from '@/utils/functions'
+import {
+  castFailureReason,
+  countsFromRanking,
+  excerptFromText,
+  stripAnchorForArticle,
+  stripStateFromInputs,
+  voteDirectionFromMeta,
+  xThemeFromBackgroundColor,
+} from './strip'
+import type { StripFailure, StripState } from './strip'
 import BlurredPostOverlay from './BlurredPostOverlay.vue'
-import VoteControls from './VoteControls.vue'
+import RankStrip from './RankStrip.vue'
 import './shadow.css'
 import hostEffectsCss from './host-effects.css?inline'
 /**
  *  Types
  */
-/** One shadow-root Vue island: the blurred-post overlay or the vote controls */
+/** One shadow-root Vue island: the blurred-post overlay or the rank strip */
 type OverlayUi = ShadowRootContentScriptUi<App>
-/** The reactive state object passed to one vote controls island */
-type VoteIslandState = {
+/**
+ * The reactive state object passed to one rank strip island. The rendered
+ * `state` is derived (`refreshStripIsland`) and never written directly.
+ */
+type StripIslandState = {
   postId: string
   profileId: string
-  voteState: VoteState
-  lockedReason?: string
+  /** The post's first words, recorded with the own-vote ledger entry */
+  excerpt: string
+  /** The configured vote amount, in satoshis; the strip's price reads it */
+  voteAmountSats: string
+  /** Destination of the strip's How voting works link */
+  howHref: string
+  /** Destination that opens the extension's own workspace */
+  openHref: string
+  /** True while a cast is in flight for this post */
+  casting: boolean
+  /** The last failed cast, kept until a retry or a successful cast */
+  failure: StripFailure | null
+  /** The persisted per-post vote metadata last seen for this post */
+  postMeta: PostMeta | null
+  /** The derived strip state */
+  state: StripState
   onVote: (direction: VoteDirection) => void
+  onRetry: () => void
 }
 /** Which DOM family the page speaks */
 type SurfaceMode = 'app' | 'guest'
@@ -55,6 +85,8 @@ type OverlayMode = 'cell' | 'article'
 type CachedPost = {
   profileId: string
   ranking: bigint
+  /** The post's tally, for the revealed strip signal */
+  counts: ReturnType<typeof countsFromRanking>
   postMeta: PostMeta | null
   profileMeta: ProfileMeta | null
   cachedAt: number // time inserted into cache
@@ -113,7 +145,7 @@ const ATTACH_TIMEOUT_MS = 15_000
 /** Uppercased tag names of this entrypoint's own shadow-root island hosts */
 const ISLAND_TAGS = new Set([
   OVERLAY_HOST_TAG.toUpperCase(),
-  VOTE_CONTROLS_HOST_TAG.toUpperCase(),
+  RANK_STRIP_HOST_TAG.toUpperCase(),
 ])
 /**
  * Wait for the first of `selectors` to appear in the document, bounded by `timeoutMs`.
@@ -187,6 +219,10 @@ export default defineContentScript({
     }
     let SCRIPT_PAYLOAD = (await walletStore.getScriptPayload()) as string
     console.log('[rank] our wallet ID for API requests:', SCRIPT_PAYLOAD)
+    /** The wallet's spendable balance, in satoshis, as last reported */
+    let BALANCE_SPENDABLE = (
+      (await walletStore.balanceStorageItem.getValue()) as WalletBalance
+    ).spendable
     /** */
     const POST_CACHE: CachedPostMap = new Map()
     /** */
@@ -197,6 +233,24 @@ export default defineContentScript({
     const STATE: Map<StateKey, NodeJS.Timeout | string | null> = new Map()
     /** Overlay widgets mounted per blurred post, keyed by the blurred post's element */
     const OVERLAY_UIS = new WeakMap<HTMLElement, OverlayUi>()
+    /**
+     * Rank strip islands, keyed by their shadow host element. The wallet
+     * and balance watchers recompute every registered island, so a wallet
+     * arriving or a balance crossing the vote amount re-renders each strip
+     * in place.
+     */
+    const ACTIVE_STRIPS = new Map<HTMLElement, StripIslandState>()
+    /** Shadow hosts carrying a rank strip, for the X theme class */
+    const STRIP_HOSTS = new Set<HTMLElement>()
+    /**
+     * X's rendered theme, applied as the token contract's class on every
+     * strip shadow host. Read from what X renders (the page body's
+     * background color), never from `prefers-color-scheme`, so the strip
+     * matches X's own light, dim, and lights out settings.
+     */
+    let X_THEME: 'light' | 'dark' = xThemeFromBackgroundColor(
+      getComputedStyle(document.body).backgroundColor,
+    )
     /**
      * Disposers for every shadow-root island host this script injected, keyed by the host
      * element. Running one unmounts the island's Vue app and removes it; the removal pass of
@@ -241,9 +295,18 @@ export default defineContentScript({
      */
     walletStore.scriptPayloadStorageItem.watch(async scriptPayload => {
       SCRIPT_PAYLOAD = scriptPayload as string
+      // a wallet arriving or leaving changes every strip's locked state
+      refreshAllStrips()
+    })
+    walletStore.balanceStorageItem.watch(async balance => {
+      BALANCE_SPENDABLE = (balance as WalletBalance).spendable
+      // a balance crossing the vote amount changes the insufficient state
+      refreshAllStrips()
     })
     settingsStore.voteAmountStorageItem.watch(async setting => {
       SETTINGS.voteAmount = toSatoshiUnits(setting.value).toString()
+      // the vote amount is the strip's visible price and its insufficiency gate
+      refreshAllStrips()
     })
     settingsStore.autoBlurPostsStorageItem.watch(async setting => {
       SETTINGS.autoBlurPosts = setting.value === 'true'
@@ -324,6 +387,19 @@ export default defineContentScript({
       attachRoot.selector === SELECTOR.Container.root ? 'app' : 'guest'
     DOCUMENT_ROOT = mode === 'app' ? attachRoot.element : document.body
     console.log(`[rank] attached (${mode})`)
+    // Watch X's own theme signal. X applies its display setting (light,
+    // dim, lights out) to the page body's background color, so attribute
+    // changes on the root and body elements are when the rendered theme
+    // can change. Every strip shadow host re-classes on a change.
+    const themeObserver = new MutationObserver(refreshTheme)
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style', 'class', 'data-theme'],
+    })
+    themeObserver.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['style', 'class', 'data-theme'],
+    })
     // Process every post already in the document BEFORE the observer attaches.
     // This is DEV-402's root cause fix: a server-rendered page carries its posts
     // at parse end, no mutation ever announces them, so an observer-only script
@@ -467,7 +543,7 @@ export default defineContentScript({
     }
     /**
      * Process one logged-in post article: parse identities, hide promoted
-     * posts, mount the vote controls island, then apply the reputation
+     * posts, mount the rank strip island, then apply the reputation
      * pipeline (hide, then blur) once ranking data is available.
      * @param article
      */
@@ -488,7 +564,7 @@ export default defineContentScript({
         target.classList.add('hidden')
         return
       }
-      void mountVoteControls(article, profileId, postId)
+      void mountRankStrip(article, profileId, postId)
       await applyReputation(target, profileId, postId)
     }
     /**
@@ -508,8 +584,11 @@ export default defineContentScript({
       }
     }
     /**
-     * Process one guest post article: parse identities from the status link,
-     * then apply the same reputation pipeline the app posts get.
+     * Process one guest post article: parse identities from the status
+     * link, mount the rank strip in its read-only guest state, then apply
+     * the same reputation pipeline the app posts get. Guest pages carry no
+     * action rows or testid avatars, so the strip anchors to the article
+     * itself and the badge leg of the pipeline stays app-only (DEV-402).
      * @param article
      */
     async function processGuestArticle(article: HTMLElement): Promise<void> {
@@ -517,6 +596,7 @@ export default defineContentScript({
       if (!ref) {
         return
       }
+      void mountRankStrip(article, ref.profileId, ref.postId)
       await applyReputation(article, ref.profileId, ref.postId)
     }
     /**
@@ -541,46 +621,33 @@ export default defineContentScript({
       }
     }
     /**
-     * Find the action row of a logged-in post article: the row that carries
-     * X's own like button, which our vote controls island joins.
-     * @param article
-     * @returns
-     */
-    function findActionRow(article: Element): HTMLElement | null {
-      const rows = article.querySelectorAll(SELECTOR.Article.actionRow)
-      for (const row of rows) {
-        if (
-          row.querySelector(
-            `${SELECTOR.Article.likeButton}, ${SELECTOR.Article.unlikeButton}`,
-          ) !== null
-        ) {
-          return row as HTMLElement
-        }
-      }
-      return null
-    }
-    /**
-     * Mount the post vote controls island for `article` inside its action
-     * row's own shadow root. The island's initial vote state comes from the
-     * persisted per-post metadata (the per-target voted-state cache), so a
-     * remounted island restores the wallet's cast votes.
+     * Mount the post rank strip island for `article`. On the logged-in app
+     * the strip anchors to the action row that carries X's own like
+     * button and mounts as its next sibling, below the row; on the guest
+     * surface (no action row) it anchors to the article itself. The
+     * island's initial state comes from `refreshStripIsland`, reading the
+     * persisted per-post metadata and the cached tally, so a remounted
+     * island restores the wallet's cast vote and its reveal.
      *
-     * A `data-rank-vote-controls` marker on the row keeps reprocessing from
-     * mounting a second island on it.
+     * A marker attribute on the anchor keeps reprocessing from mounting a
+     * second island on it.
      * @param article
      * @param profileId
      * @param postId
      */
-    async function mountVoteControls(
+    async function mountRankStrip(
       article: Element,
       profileId: string,
       postId: string,
     ): Promise<void> {
-      const row = findActionRow(article)
-      if (!row || row.hasAttribute(VOTE_ROW_MARKER_ATTRIBUTE)) {
+      const anchor = stripAnchorForArticle(article, mode)
+      if (
+        !anchor ||
+        anchor.hasAttribute(STRIP_ANCHOR_MARKER_ATTRIBUTE)
+      ) {
         return
       }
-      row.setAttribute(VOTE_ROW_MARKER_ATTRIBUTE, '')
+      anchor.setAttribute(STRIP_ANCHOR_MARKER_ATTRIBUTE, '')
       try {
         // per-target voted-state cache: the persisted vote metadata for this post
         const postMeta = await instanceStore.getPostMeta(
@@ -589,20 +656,36 @@ export default defineContentScript({
           profileId,
           postId,
         )
-        const island = reactive<VoteIslandState>({
+        const island = reactive<StripIslandState>({
           postId,
           profileId,
-          voteState: islandVoteStateFromMeta(postMeta) ?? 'live',
-          lockedReason: undefined,
+          excerpt: excerptFromText(
+            Parser.Twitter.Article.postTextFromArticle(article),
+          ),
+          voteAmountSats: SETTINGS.voteAmount,
+          howHref: HOW_VOTING_URL,
+          openHref: browser.runtime.getURL('/popup.html'),
+          casting: false,
+          failure: null,
+          postMeta: postMeta ?? null,
+          state: { kind: 'rest' },
           onVote: (direction: VoteDirection) => {
             void castVote(direction, island)
           },
+          onRetry: () => {
+            if (island.failure) {
+              void castVote(island.failure.direction, island)
+            }
+          },
         })
+        refreshStripIsland(island)
         const ui = await createShadowRootUi(ctx, {
-          name: VOTE_CONTROLS_HOST_TAG,
+          name: RANK_STRIP_HOST_TAG,
           position: 'inline',
-          anchor: row,
-          append: 'last',
+          anchor,
+          // below the action row on the app; the article's last child on
+          // guest pages, where no action row exists (DEV-402)
+          append: mode === 'app' ? 'after' : 'last',
           isolateEvents: true,
           // Closed root: WXT's default is open, which would let page
           // scripts reach the vote buttons and drive casts synthetically.
@@ -613,8 +696,13 @@ export default defineContentScript({
             // the sanctioned portal destination inside this boundary; no subset component needs
             // a portal yet, but the target exists per mount so the destination is defined
             overlayTeleportTarget(shadow)
-            shadowHost.setAttribute('data-rank-vote-post-id', postId)
-            const app = createApp(VoteControls, island)
+            shadowHost.setAttribute('data-rank-strip-post-id', postId)
+            // the band is a full-width block below the row, not a flex item in it
+            shadowHost.style.display = 'block'
+            shadowHost.style.width = '100%'
+            STRIP_HOSTS.add(shadowHost)
+            applyThemeToHost(shadowHost)
+            const app = createApp(RankStrip, island)
             app.mount(uiContainer)
             return app
           },
@@ -623,25 +711,97 @@ export default defineContentScript({
           },
         })
         ui.mount()
+        ACTIVE_STRIPS.set(ui.shadowHost, island)
         registerIslandCleanup(ui)
       } catch (e) {
-        // fail soft: a post without vote controls still gets the reputation pipeline
-        console.warn('[rank] failed to mount vote controls for post', postId, e)
-        row.removeAttribute(VOTE_ROW_MARKER_ATTRIBUTE)
+        // fail soft: a post without a strip still gets the reputation pipeline
+        console.warn('[rank] failed to mount rank strip for post', postId, e)
+        anchor.removeAttribute(STRIP_ANCHOR_MARKER_ATTRIBUTE)
       }
     }
     /**
-     * Cast an Endorse or Flag vote through the wallet, then update the island's
-     * state and the reputation pipeline from the refreshed post data. The
-     * transaction carries the paid output plus up to two free neutral outputs
-     * drawn from the post cache, exactly as the previous script built them.
+     * Recompute one island's rendered state from the current snapshot:
+     * surface mode, wallet readiness, spendable balance, the persisted
+     * vote, the cast phase, the last failure, and the cached tally. The
+     * mapping itself is the pure `stripStateFromInputs`.
+     * @param island The island to recompute
+     */
+    function refreshStripIsland(island: StripIslandState): void {
+      const cached = POST_CACHE.get(island.postId)
+      island.voteAmountSats = SETTINGS.voteAmount
+      island.state = stripStateFromInputs({
+        mode,
+        walletReady: SCRIPT_PAYLOAD !== '',
+        spendableSats: BALANCE_SPENDABLE,
+        voteAmountSats: SETTINGS.voteAmount,
+        voted: voteDirectionFromMeta(island.postMeta),
+        casting: island.casting,
+        failure: island.failure,
+        counts: cached?.counts ?? null,
+      })
+    }
+    /**
+     * Recompute every live strip island. The wallet and balance watchers
+     * call this: their changes are global, not per post.
+     */
+    function refreshAllStrips(): void {
+      for (const island of ACTIVE_STRIPS.values()) {
+        refreshStripIsland(island)
+      }
+    }
+    /**
+     * Apply X's rendered theme to one strip shadow host: the token
+     * contract's dark palette arrives on `:host(.dark)`, and the `.light`
+     * class holds the light palette against the operating system's
+     * `prefers-color-scheme`. Both classes together keep the strip on X's
+     * own rendering, whatever the OS says.
+     * @param host The strip's shadow host element
+     */
+    function applyThemeToHost(host: HTMLElement): void {
+      host.classList.toggle('dark', X_THEME === 'dark')
+      host.classList.toggle('light', X_THEME === 'light')
+    }
+    /**
+     * Re-read X's rendered theme and, when it changed, re-class every
+     * strip shadow host. X applies its display setting to the page body's
+     * background color, so that color is the one signal to watch.
+     */
+    function refreshTheme(): void {
+      const next = xThemeFromBackgroundColor(
+        getComputedStyle(document.body).backgroundColor,
+      )
+      if (next === X_THEME) {
+        return
+      }
+      X_THEME = next
+      for (const host of STRIP_HOSTS) {
+        applyThemeToHost(host)
+      }
+    }
+    /**
+     * Cast an Endorse or Flag vote through the wallet, then update the
+     * island's state and the reputation pipeline from the refreshed post
+     * data. The transaction carries the paid output plus up to two free
+     * neutral outputs drawn from the post cache, exactly as the previous
+     * script built them, and now also the post excerpt for the own-vote
+     * ledger.
+     *
+     * A press on the direction already recorded for this post is a no-op:
+     * one click casts, and the recorded vote already carries that signal.
+     * A failed cast is never silent: the island keeps its prior reveal and
+     * the failure notice carries the ruled headline with the node's reason
+     * under Details.
      * @param direction
      * @param island
      */
     async function castVote(
       direction: VoteDirection,
-      island: VoteIslandState,
+      island: StripIslandState,
     ): Promise<void> {
+      const recorded = voteDirectionFromMeta(island.postMeta)
+      if (recorded === direction) {
+        return
+      }
       const sentiment: ScriptChunkSentimentUTF8 =
         direction === 'endorse' ? 'positive' : 'negative'
       const { postId, profileId } = island
@@ -669,15 +829,21 @@ export default defineContentScript({
           postId: neutralPostOutputTwo[0],
         })
       }
-      // lock the island and skip auto-updating this post while the cast runs
-      island.voteState = 'locked'
-      island.lockedReason = 'Casting vote'
+      // lock the strip, clear any prior failure, and skip auto-updating
+      // this post while the cast runs
+      island.casting = true
+      island.failure = null
+      refreshStripIsland(island)
       STATE.set('postIdBusy', postId)
       try {
         console.log(`[rank] casting ${sentiment} vote for ${profileId}/${postId}`)
         const txidOrError = await walletMessaging.sendMessage(
           'content-script:submitRankVote',
-          { ranks, voteAmountXPI: SETTINGS.voteAmount },
+          {
+            ranks,
+            voteAmountXPI: SETTINGS.voteAmount,
+            excerpt: island.excerpt,
+          },
         )
         if (!isSha256(txidOrError)) {
           throw new Error(txidOrError)
@@ -688,8 +854,9 @@ export default defineContentScript({
         )
         // update cached post data from API and save postMeta to storage
         const cached = await updateCachedPost(profileId, postId, true)
-        island.voteState =
-          islandVoteStateFromMeta(cached?.postMeta) ?? 'live'
+        if (cached?.postMeta) {
+          island.postMeta = cached.postMeta
+        }
         // re-run the reputation pipeline on the post, and refresh the author's badges
         const article = findArticleByPostId(postId)
         const target = article ? resolvePostTarget(article) : null
@@ -714,27 +881,14 @@ export default defineContentScript({
           `[rank] failed to cast ${sentiment} vote for ${profileId}/${postId}`,
           e,
         )
-        island.voteState = 'live'
+        // the prior reveal survives a failed cast; the reason travels to
+        // the notice's Details disclosure
+        island.failure = { direction, reason: castFailureReason(e) }
       } finally {
-        island.lockedReason = undefined
+        island.casting = false
+        refreshStripIsland(island)
         STATE.delete('postIdBusy')
       }
-    }
-    /**
-     * Map persisted vote metadata to the island's vote state, or null when the
-     * metadata carries no cast vote for this wallet.
-     * @param postMeta
-     */
-    function islandVoteStateFromMeta(
-      postMeta: PostMeta | null | undefined,
-    ): VoteState | null {
-      if (postMeta?.hasWalletUpvoted) {
-        return 'voted-endorse'
-      }
-      if (postMeta?.hasWalletDownvoted) {
-        return 'voted-flag'
-      }
-      return null
     }
     /**
      * Fetch ranking statistics for `profileId` from API. If `postId` is provided, then
@@ -834,6 +988,7 @@ export default defineContentScript({
         POST_CACHE.set(postId, {
           profileId,
           ranking: BigInt(result.ranking),
+          counts: countsFromRanking(result),
           postMeta: result.postMeta,
           profileMeta: result.profile.profileMeta,
           cachedAt: Date.now(),
@@ -903,6 +1058,9 @@ export default defineContentScript({
      * updated cache. This function runs on the `CACHE_POST_ENTRY_EXPIRE_TIME` interval.
      */
     async function updateCachedPosts(): Promise<void> {
+      // a theme change that did not touch the root's attributes (a mutated
+      // style element, say) is picked up on this tick
+      refreshTheme()
       for (const [postId, cached] of POST_CACHE) {
         // skip updating posts that are processing vote handlers
         if (postId === STATE.get('postIdBusy')) {
@@ -1251,7 +1409,8 @@ export default defineContentScript({
     /**
      * Register an island's disposer on the removal map. The disposer runs at
      * most once, whether the post leaves the DOM or the pipeline unmounts the
-     * island itself.
+     * island itself, and drops the host from the strip registries so the
+     * theme and wallet watchers never touch a dead island.
      * @param ui
      */
     function registerIslandCleanup(ui: OverlayUi): void {
@@ -1261,6 +1420,8 @@ export default defineContentScript({
           return
         }
         disposed = true
+        ACTIVE_STRIPS.delete(ui.shadowHost)
+        STRIP_HOSTS.delete(ui.shadowHost)
         ui.remove()
       })
     }
