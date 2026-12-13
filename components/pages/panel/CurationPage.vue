@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * The Curation page (DEV-631): the rules that decide what this browser
- * blurs. The vote amount with its presets, the blur and hide switches, and
- * the hide sub-fields (rank threshold with its XPI unit and sign, the
- * positive vote ratio, and only-hide-if-flagged), which follow the hide
- * toggle. Every save flashes the group head's Saved indicator, announced
- * politely.
+ * The Curation page (DEV-631, DEV-644): the rules that decide what this
+ * browser blurs. The vote amount with its presets, the blur and hide
+ * switches, the hide sub-fields (rank threshold with its XPI unit and
+ * sign, and only-hide-if-flagged), the positive-vote exemption switch,
+ * and the ratio sub-field that follows it. Every save flashes the group
+ * head's Saved indicator, announced politely.
  */
 import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
 /** Vue components */
@@ -32,6 +32,8 @@ const autoBlurPosts = shallowRef(false)
 const autoHideProfiles = shallowRef(false)
 const autoHideThreshold = shallowRef('')
 const positiveVoteRatio = shallowRef(50)
+/** The positive-vote exemption switch; the ratio sub-field follows it */
+const autoHidePositiveVoteToggle = shallowRef(true)
 const autoHideIfDownvoted = shallowRef(true)
 /** The vote amount field's validation line */
 const voteAmountError = shallowRef('')
@@ -74,6 +76,7 @@ async function loadSettings(): Promise<void> {
       hideSetting,
       thresholdSetting,
       ratioSetting,
+      positiveVoteSetting,
       downvotedSetting,
     ] = await Promise.all([
       settingsStore.voteAmountStorageItem.getValue(),
@@ -81,6 +84,7 @@ async function loadSettings(): Promise<void> {
       settingsStore.autoHideProfilesStorageItem.getValue(),
       settingsStore.autoHideThresholdStorageItem.getValue(),
       settingsStore.autoHidePositiveVoteThresholdStorageItem.getValue(),
+      settingsStore.autoHidePositiveVoteToggleStorageItem.getValue(),
       settingsStore.autoHideIfDownvotedStorageItem.getValue(),
     ])
     voteAmount.value = voteAmountSetting?.value ?? '100'
@@ -88,6 +92,7 @@ async function loadSettings(): Promise<void> {
     autoHideProfiles.value = hideSetting?.value === 'true'
     autoHideThreshold.value = thresholdSetting?.value ?? '-5000'
     positiveVoteRatio.value = parseInt(ratioSetting?.value ?? '', 10) || 0
+    autoHidePositiveVoteToggle.value = positiveVoteSetting?.value === 'true'
     autoHideIfDownvoted.value = downvotedSetting?.value === 'true'
   } catch (e) {
     console.error('curation: failed to load the settings', e)
@@ -247,6 +252,14 @@ async function toggleOnlyFlagged(): Promise<void> {
   autoHideIfDownvoted.value = !autoHideIfDownvoted.value
   await saveToggle('autoHideIfDownvoted', autoHideIfDownvoted.value)
 }
+/**
+ * Flip the positive-vote exemption switch and save it; the ratio
+ * sub-field follows this toggle.
+ */
+async function togglePositiveVote(): Promise<void> {
+  autoHidePositiveVoteToggle.value = !autoHidePositiveVoteToggle.value
+  await saveToggle('autoHidePositiveVoteToggle', autoHidePositiveVoteToggle.value)
+}
 </script>
 <!--
   Vue template
@@ -384,6 +397,57 @@ async function toggleOnlyFlagged(): Promise<void> {
           </p>
 
           <div class="flex items-center justify-between gap-3 py-1.5">
+            <p class="text-sm text-content">Only hide if we flagged</p>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="autoHideIfDownvoted"
+              aria-label="Only hide if we flagged"
+              class="relative h-5 w-9 shrink-0 rounded-full border transition-colors"
+              :class="autoHideIfDownvoted ? 'border-primary bg-primary' : 'border-border-strong bg-surface-raised'"
+              @click="toggleOnlyFlagged"
+            >
+              <span
+                class="absolute top-1/2 size-3.5 -translate-y-1/2 rounded-full transition-[left]"
+                :class="autoHideIfDownvoted ? 'left-[18px] bg-on-primary' : 'left-0.5 bg-content-subtle'"
+                aria-hidden="true"
+              ></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 py-2">
+          <div class="min-w-0">
+            <p class="text-sm text-content">Keep well-voted creators visible</p>
+            <p class="text-xs text-content-muted">
+              When off, any creator above the rank threshold stays visible.
+              When on, one stays visible only while their positive ratio
+              clears the figure below.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            :aria-checked="autoHidePositiveVoteToggle"
+            aria-label="Keep well-voted creators visible"
+            class="relative h-5 w-9 shrink-0 rounded-full border transition-colors"
+            :class="autoHidePositiveVoteToggle ? 'border-primary bg-primary' : 'border-border-strong bg-surface-raised'"
+            @click="togglePositiveVote"
+          >
+            <span
+              class="absolute top-1/2 size-3.5 -translate-y-1/2 rounded-full transition-[left]"
+              :class="autoHidePositiveVoteToggle ? 'left-[18px] bg-on-primary' : 'left-0.5 bg-content-subtle'"
+              aria-hidden="true"
+            ></span>
+          </button>
+        </div>
+
+        <div
+          v-if="autoHidePositiveVoteToggle"
+          class="ml-3 border-l border-border pl-3"
+          data-testid="positive-vote-subfields"
+        >
+          <div class="flex items-center justify-between gap-3 py-1.5">
             <p class="text-sm text-content">Positive vote ratio</p>
             <span class="flex w-28 items-center gap-1 rounded-lg border border-border-strong bg-surface px-2 py-1">
               <input
@@ -403,25 +467,6 @@ async function toggleOnlyFlagged(): Promise<void> {
             A creator above the threshold still hides when their positive
             ratio sits below this percent.
           </p>
-
-          <div class="flex items-center justify-between gap-3 py-1.5">
-            <p class="text-sm text-content">Only hide if we flagged</p>
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="autoHideIfDownvoted"
-              aria-label="Only hide if we flagged"
-              class="relative h-5 w-9 shrink-0 rounded-full border transition-colors"
-              :class="autoHideIfDownvoted ? 'border-primary bg-primary' : 'border-border-strong bg-surface-raised'"
-              @click="toggleOnlyFlagged"
-            >
-              <span
-                class="absolute top-1/2 size-3.5 -translate-y-1/2 rounded-full transition-[left]"
-                :class="autoHideIfDownvoted ? 'left-[18px] bg-on-primary' : 'left-0.5 bg-content-subtle'"
-                aria-hidden="true"
-              ></span>
-            </button>
-          </div>
         </div>
       </section>
     </template>

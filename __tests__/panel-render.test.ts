@@ -9,7 +9,9 @@
  * with the revealed aggregate on each row the user's own vote created.
  * The Settings gate pins the restore action's disabled-until-valid rule
  * and the About version; the Curation gate pins the sub-fields' dependency
- * on the hide toggle and the Saved flash. No copy may carry an em dash.
+ * on the hide toggle, the ratio sub-field's dependency on the
+ * positive-vote exemption switch, and the Saved flash. No copy may carry
+ * an em dash.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -426,6 +428,57 @@ describe('CurationPage renders', () => {
       expect(el.textContent).toContain('Saved')
     })
     testStore.settingsValues['voteAmount'] = '100'
+  })
+
+  it('keeps the ratio sub-field behind the positive-vote toggle', async () => {
+    stubFetch([])
+    testStore.settingsValues['autoHidePositiveVoteToggle'] = 'false'
+    const el = await mountPage(CurationPage, {})
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Keep well-voted creators visible')
+    })
+    expect(
+      el.querySelector('[data-testid="positive-vote-subfields"]'),
+    ).toBeNull()
+    const voteSwitch = el.querySelector(
+      'button[aria-label="Keep well-voted creators visible"]',
+    ) as HTMLButtonElement
+    expect(voteSwitch.getAttribute('aria-checked')).toBe('false')
+    voteSwitch.click()
+    await nextTick()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="positive-vote-subfields"]'),
+      ).toBeTruthy()
+      expect(testStore.settingsValues['autoHidePositiveVoteToggle']).toBe('true')
+      expect(el.textContent).toContain('Saved')
+    })
+    expect(el.textContent).toContain('Positive vote ratio')
+    expect(el.textContent).not.toContain('\u2014')
+    testStore.settingsValues['autoHidePositiveVoteToggle'] = 'true'
+  })
+
+  it('hides the ratio sub-field when the positive-vote toggle saves off', async () => {
+    stubFetch([])
+    const el = await mountPage(CurationPage, {})
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Keep well-voted creators visible')
+    })
+    expect(
+      el.querySelector('[data-testid="positive-vote-subfields"]'),
+    ).toBeTruthy()
+    const voteSwitch = el.querySelector(
+      'button[aria-label="Keep well-voted creators visible"]',
+    ) as HTMLButtonElement
+    expect(voteSwitch.getAttribute('aria-checked')).toBe('true')
+    voteSwitch.click()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="positive-vote-subfields"]'),
+      ).toBeNull()
+      expect(testStore.settingsValues['autoHidePositiveVoteToggle']).toBe('false')
+    })
+    testStore.settingsValues['autoHidePositiveVoteToggle'] = 'true'
   })
 })
 

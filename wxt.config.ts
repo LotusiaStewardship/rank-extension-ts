@@ -15,7 +15,7 @@ export default defineConfig({
   manifest: {
     name: 'Lotusia',
     description:
-      'A decentralized, community-moderated reputation system for social media, powered by Lotus',
+      'Your RANK votes and reveals on X. A wallet-based reputation layer for social media with no public ranks.',
     // version and version_name come from package.json: WXT simplifies the version
     // to dot-separated integers for `version` and keeps the full string, prerelease
     // suffix included, as `version_name` on Chrome (Firefox drops `version_name`).

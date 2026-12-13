@@ -287,6 +287,9 @@ async function optOut(): Promise<void> {
       <div class="mt-2 flex items-center gap-3">
         <LLink :href="DEFAULT_EXPLORER_URL" external>Explorer</LLink>
       </div>
+      <p class="mt-2 text-xs text-content-muted">
+        Docs and support live on lotusia.org.
+      </p>
     </section>
   </div>
 </template>
