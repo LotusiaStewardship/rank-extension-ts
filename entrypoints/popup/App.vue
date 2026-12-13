@@ -2,20 +2,20 @@
 /**
  * The popup shell (DEV-632): the glance's chrome, header and footer
  * pinned, body scrollable, one scroll and no tabs. The glance is the
- * home surface; Receive and Give open their pages and a quiet link
- * returns. The Open workspace footer button replaces the floating link
- * the base carried as a placeholder (DEV-629). The first run (DEV-634)
- * opens on the onboarding flow instead of the glance; an existing wallet
- * skips the flow and the glance's backup reminder covers an unconfirmed
- * backup.
+ * home surface; Receive and Give open their subpages (DEV-643, mockup
+ * frames 32-39) and a quiet link returns. The Open workspace footer
+ * button replaces the floating link the base carried as a placeholder
+ * (DEV-629). The first run (DEV-634) opens on the onboarding flow
+ * instead of the glance; an existing wallet skips the flow and the
+ * glance's backup reminder covers an unconfirmed backup.
  */
 /** Vue components */
-import { LApp, LLink } from '@lotusia/ui'
+import { LApp } from '@lotusia/ui'
 import GlanceHeader from '@/components/pages/popup/GlanceHeader.vue'
 import Glance from '@/components/pages/popup/Glance.vue'
 import GlanceFooter from '@/components/pages/popup/GlanceFooter.vue'
-import ReceiveLotusPage from '@/components/pages/ReceiveLotus.vue'
-import GiveLotusPage from '@/components/pages/GiveLotus.vue'
+import ReceivePage from '@/components/pages/popup/ReceivePage.vue'
+import GivePage from '@/components/pages/popup/GivePage.vue'
 import LoadingSpinnerMessage from '@/components/LoadingSpinnerMessage.vue'
 import Onboarding from './onboarding/Onboarding.vue'
 /** Types */
@@ -196,18 +196,17 @@ function openWorkspaceFromPopup(): void {
             @give="activePage = 'give'"
           />
           <template v-else>
-            <div class="pb-1">
-              <LLink href="#glance" @click.prevent="activePage = 'glance'">
-                Back to the glance
-              </LLink>
-            </div>
-            <ReceiveLotusPage
+            <ReceivePage
               v-if="activePage === 'receive'"
               :address="walletAddress"
+              @back="activePage = 'glance'"
             />
-            <GiveLotusPage
+            <GivePage
               v-else
+              :address="walletAddress"
               :spendable-balance="walletBalance.spendable"
+              @back="activePage = 'glance'"
+              @receive="activePage = 'receive'"
             />
           </template>
         </template>
