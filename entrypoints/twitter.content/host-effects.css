@@ -79,6 +79,22 @@
   opacity: 0;
 }
 
+/**
+ * Auto-hidden post (DEV-662): the post target stays in the DOM so thread
+ * structure survives the hide, its own children are blanked, and the
+ * hidden-post card island (one shadow host per hidden post, appended as the
+ * target's last child) is the only visible content left. The `!important`
+ * matches the ad leg's `.hidden` rule: X styles its own cell children
+ * inline, and the blanking has to win. The class is the extension-owned
+ * `rank-hidden`, so promoted posts keep the full-removal behavior above.
+ */
+.rank-hidden > :not(lotusia-hidden-post-card) {
+  display: none !important;
+}
+.rank-hidden lotusia-hidden-post-card {
+  display: block;
+}
+
 /** Blurred post (logged-in app): the cell wrapper carries the class, its child wrapper is the
  * visual that gets the blur treatment. */
 .blurred {

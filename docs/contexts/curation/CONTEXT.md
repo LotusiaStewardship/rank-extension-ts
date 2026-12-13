@@ -33,10 +33,14 @@ bundle.
 - **Rank strip and presentation:** one Vue island per post action
   row composing `LVoteControl` from `@lotusia/ui` (overlay-legal in the
   ui package's manifest), speaking the public Endorse/Flag vocabulary,
-  and the `BlurredPostOverlay` shadow surface, plus the host-page
-  effects stylesheet (hide, blur, avatar reputation badges) injected
-  into `document.head`. Guest pages get the read-only strip, ranking
-  fetch, hide, blur, and reveal; badges are logged-in only.
+  and the `BlurredPostOverlay` and `HiddenPostCard` shadow surfaces,
+  plus the host-page effects stylesheet (hide, blur, avatar reputation
+  badges) injected into `document.head`. Auto-hide replaces the post's
+  contents with the hidden-post card in place, so the element stays in
+  the thread and thread structure survives (DEV-662), and a hidden post
+  carries no rank strip; showing the post restores both. Guest pages
+  get the read-only strip, ranking fetch, hide, blur, and reveal;
+  badges are logged-in only.
 - **Post and profile metadata caches:** `PostMeta` and `ProfileMeta`
   (has voted, sats, txids) persisted per script payload in
   `chrome.storage.local`, served from the background instance store.

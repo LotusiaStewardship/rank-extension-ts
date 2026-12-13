@@ -19,6 +19,7 @@ import { Parser, Selector } from './dom'
 import {
   CACHE_POST_ENTRY_EXPIRE_TIME,
   HOW_VOTING_URL,
+  HIDDEN_POST_CARD_HOST_TAG,
   ISLAND_HOST_SELECTOR,
   OVERLAY_HOST_TAG,
   RANK_STRIP_HOST_TAG,
@@ -53,14 +54,21 @@ import {
   xThemeFromBackgroundColor,
 } from './strip'
 import type { StripFailure, StripState } from './strip'
+import {
+  hidePostElement,
+  isPostHidden,
+  releaseStripAnchor,
+  unhidePostElement,
+} from './hidden-post'
 import BlurredPostOverlay from './BlurredPostOverlay.vue'
+import HiddenPostCard from './HiddenPostCard.vue'
 import RankStrip from './RankStrip.vue'
 import './shadow.css'
 import hostEffectsCss from './host-effects.css?inline'
 /**
  *  Types
  */
-/** One shadow-root Vue island: the blurred-post overlay or the rank strip */
+/** One shadow-root Vue island: the blurred-post overlay, the rank strip, or the hidden-post card */
 type OverlayUi = ShadowRootContentScriptUi<App>
 /**
  * The reactive state object passed to one rank strip island. The rendered
@@ -157,6 +165,7 @@ const ATTACH_TIMEOUT_MS = 15_000
 const ISLAND_TAGS = new Set([
   OVERLAY_HOST_TAG.toUpperCase(),
   RANK_STRIP_HOST_TAG.toUpperCase(),
+  HIDDEN_POST_CARD_HOST_TAG.toUpperCase(),
 ])
 /**
  * Wait for the first of `selectors` to appear in the document, bounded by `timeoutMs`.
@@ -252,6 +261,18 @@ export default defineContentScript({
     const STATE: Map<StateKey, NodeJS.Timeout | string | null> = new Map()
     /** Overlay widgets mounted per blurred post, keyed by the blurred post's element */
     const OVERLAY_UIS = new WeakMap<HTMLElement, OverlayUi>()
+    /**
+     * Hidden-post cards mounted per auto-hidden post, keyed by the hidden
+     * post's target element (DEV-662).
+     */
+    const HIDDEN_CARD_UIS = new WeakMap<HTMLElement, OverlayUi>()
+    /**
+     * Post ids the reader showed from the hidden-post card, held for this page
+     * view only (in memory, never storage): their reveal outranks the auto-hide
+     * settings, so a later pass does not re-hide a post the reader asked to
+     * see. A refresh or navigation resets it.
+     */
+    const REVEALED_HIDDEN_POSTS = new Set<string>()
     /**
      * Rank strip islands, keyed by their shadow host element. The wallet
      * and balance watchers recompute every registered island, so a wallet
@@ -693,6 +714,12 @@ export default defineContentScript({
       profileId: string,
       postId: string,
     ): Promise<void> {
+      // A hidden post carries no strip (DEV-662): showing the post remounts
+      // it with its normal behavior
+      const hiddenTarget = resolvePostTarget(article)
+      if (hiddenTarget && isPostHidden(hiddenTarget)) {
+        return
+      }
       const anchor = stripAnchorForArticle(article, mode)
       if (
         !anchor ||
@@ -766,6 +793,13 @@ export default defineContentScript({
         ui.mount()
         ACTIVE_STRIPS.set(ui.shadowHost, island)
         registerIslandCleanup(ui)
+        // the mount is async, so the post can have been hidden under it (DEV-662):
+        // the strip never renders on a hidden post, and the show path remounts it.
+        // The disposer drops the registries and the island itself.
+        const mountedTarget = resolvePostTarget(article)
+        if (mountedTarget && isPostHidden(mountedTarget)) {
+          disposeIsland(ui.shadowHost)
+        }
       } catch (e) {
         // fail soft: a post without a strip still gets the reputation pipeline
         console.warn('[rank] failed to mount rank strip for post', postId, e)
@@ -1262,8 +1296,12 @@ export default defineContentScript({
     }
     /**
      * Hide or unhide the post target according to the auto-hide settings and
-     * the author's cached reputation.
-     * @param element - the element that carries the `hidden` class
+     * the author's cached reputation. Hiding replaces the post's contents
+     * with the hidden-post card (DEV-662): the element stays in the DOM, so
+     * thread structure survives, and the card's show control restores the
+     * contents in place. A show the reader asked for outranks the settings
+     * for this page view.
+     * @param element - the element that carries the hidden state class
      * @param profileId
      * @param postId
      * @param profileMeta
@@ -1275,6 +1313,13 @@ export default defineContentScript({
       postId: string,
       profileMeta?: ProfileMeta | null,
     ): boolean {
+      // the reader showed this post from its card: keep it shown
+      if (REVEALED_HIDDEN_POSTS.has(postId)) {
+        if (isPostHidden(element)) {
+          unhidePost(element, profileId, postId)
+        }
+        return false
+      }
       // if any of the conditions are met, unhide the post
       if (
         // we are on the profile page or a post thread
@@ -1287,19 +1332,174 @@ export default defineContentScript({
         (SETTINGS.autoHideIfDownvoted &&
           profileMeta?.hasWalletDownvoted !== true)
       ) {
-        element.classList.remove('hidden')
+        if (isPostHidden(element) || element.classList.contains('hidden')) {
+          unhidePost(element, profileId, postId)
+        }
         return false
       }
       // if post is already hidden, don't hide it again
-      if (element.classList.contains('hidden')) {
+      if (isPostHidden(element)) {
         return true
       }
       // if we make it here, post can be hidden
       console.log(
         `[rank] auto-hiding post ${profileId}/${postId} (profile reputation below threshold)`,
       )
-      element.classList.add('hidden')
+      hidePost(element, profileId, postId)
       return true
+    }
+    /**
+     * Hide the post target in place (DEV-662): the element stays in the
+     * thread, the host-effects stylesheet blanks its contents under the
+     * hidden state class, and the hidden-post card island renders in their
+     * place. The rank strip island, if one mounted, does not survive the
+     * hide (Steward ruling, 2026-12-13), so the hidden post carries no vote
+     * controls.
+     * @param element - the post target
+     * @param profileId
+     * @param postId
+     */
+    function hidePost(
+      element: HTMLElement,
+      profileId: string,
+      postId: string,
+    ): void {
+      hidePostElement(element)
+      suppressStrip(element, postId)
+      mountHiddenCard(element, postId, profileId)
+        .then(ui => {
+          HIDDEN_CARD_UIS.set(element, ui)
+          registerIslandCleanup(ui)
+          // the mount is async, so the post may have changed under it: it can leave the
+          // DOM, or it can be shown before the widget lands. Either way the widget is
+          // stale and its unmount path (unhidePost) has already run, so drop it here or
+          // it stays on screen.
+          if (!element.isConnected || !isPostHidden(element)) {
+            ui.remove()
+            HIDDEN_CARD_UIS.delete(element)
+            ISLAND_CLEANUPS.delete(ui.shadowHost)
+          }
+        })
+        .catch(e => {
+          // Fail open, the blur overlay's rule: a post blanked with no show control
+          // is content the reader cannot reach at all, so a mount failure shows the
+          // post rather than hiding it forever. The next pass re-derives the hide.
+          console.warn('[rank] failed to mount hidden-post card for post', postId, e)
+          unhidePost(element, profileId, postId)
+        })
+    }
+    /**
+     * Show a hidden post again (DEV-662): the blanked contents render in
+     * place, the card unmounts, and the rank strip island returns with its
+     * normal behavior. Called from the card's show control, which records
+     * the reveal first, and from the unhide path when the settings no
+     * longer hold.
+     * @param element - the post target
+     * @param profileId
+     * @param postId
+     */
+    function unhidePost(
+      element: HTMLElement,
+      profileId: string,
+      postId: string,
+    ): void {
+      unhidePostElement(element)
+      const ui = HIDDEN_CARD_UIS.get(element)
+      if (ui) {
+        ui.remove()
+        HIDDEN_CARD_UIS.delete(element)
+        ISLAND_CLEANUPS.delete(ui.shadowHost)
+      }
+      restoreStrip(element, profileId, postId)
+    }
+    /**
+     * Take a hidden post's rank strip island down and release its anchor,
+     * so the strip neither renders nor remounts while the post stays
+     * hidden (DEV-662). The island can still be mounting when this runs;
+     * the mount's own post-mount check disposes it in that race.
+     * @param element - the post target
+     * @param postId
+     */
+    function suppressStrip(element: HTMLElement, postId: string): void {
+      for (const host of element.querySelectorAll(RANK_STRIP_HOST_TAG)) {
+        if (
+          (host as HTMLElement).getAttribute('data-rank-strip-post-id') ===
+          postId
+        ) {
+          disposeIsland(host as HTMLElement)
+        }
+      }
+      const article = mode === 'guest' ? element : element.querySelector('article')
+      if (article) {
+        releaseStripAnchor(article, mode)
+      }
+    }
+    /**
+     * Bring the rank strip island back for a shown post (DEV-662). The hide
+     * released the anchor, so the mount is fresh; the mount re-checks the
+     * hidden state itself, and a post without an anchor costs nothing.
+     * @param element - the post target
+     * @param profileId
+     * @param postId
+     */
+    function restoreStrip(
+      element: HTMLElement,
+      profileId: string,
+      postId: string,
+    ): void {
+      const article = mode === 'guest' ? element : element.querySelector('article')
+      if (article) {
+        void mountRankStrip(article, profileId, postId)
+      }
+    }
+    /**
+     * Mount the hidden-post card widget for `element` inside its own shadow
+     * root (DEV-662), the blurred-post overlay's mount pattern: one shadow
+     * host per hidden post, appended as the post target's last child, where
+     * the host-effects stylesheet leaves it the only visible content.
+     * @param element
+     * @param postId
+     * @param profileId
+     * @returns
+     */
+    async function mountHiddenCard(
+      element: HTMLElement,
+      postId: string,
+      profileId: string,
+    ): Promise<OverlayUi> {
+      return await createShadowRootUi(ctx, {
+        name: HIDDEN_POST_CARD_HOST_TAG,
+        position: 'inline',
+        anchor: element,
+        append: 'last',
+        isolateEvents: true,
+        // Closed root, same reason as the vote controls island: the page
+        // gets the host element, never the shadow root.
+        mode: 'closed',
+        onMount(uiContainer, shadow, shadowHost) {
+          // the sanctioned portal destination inside this boundary; no subset component needs
+          // a portal yet, but the target exists per mount so the destination is defined
+          overlayTeleportTarget(shadow)
+          shadowHost.setAttribute('data-rank-hidden-post-id', postId)
+          // the card renders in flow as the blanked target's only content
+          shadowHost.style.display = 'block'
+          shadowHost.style.width = '100%'
+          const app = createApp(HiddenPostCard, {
+            postId,
+            onShow: () => {
+              // the reader's show holds for this page view, then the card
+              // unmounts and the post renders in place again
+              REVEALED_HIDDEN_POSTS.add(postId)
+              unhidePost(element, profileId, postId)
+            },
+          })
+          app.mount(uiContainer)
+          return app
+        },
+        onRemove(mounted) {
+          mounted?.unmount()
+        },
+      })
     }
     /**
      * Blur or unblur the post target according to the auto-blur setting and

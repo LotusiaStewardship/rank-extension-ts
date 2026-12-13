@@ -20,8 +20,25 @@ export const OVERLAY_HOST_TAG = 'lotusia-blurred-post-overlay'
  */
 export const RANK_STRIP_HOST_TAG = 'lotusia-post-rank-strip'
 
+/**
+ * The custom element that hosts the hidden-post card's shadow root. One
+ * mount per auto-hidden post, appended as the hidden post target's last
+ * child: the target stays in the thread, its contents are blanked, and the
+ * card renders in their place (DEV-662).
+ */
+export const HIDDEN_POST_CARD_HOST_TAG = 'lotusia-hidden-post-card'
+
+/**
+ * The class that marks a post target auto-hidden. The host-effects
+ * stylesheet blanks the target's own children under this class and leaves
+ * the card island the only visible content. The element itself stays in the
+ * DOM, so thread structure survives the hide (DEV-662); the ad leg's
+ * `hidden` class keeps its full-removal behavior.
+ */
+export const HIDDEN_POST_CLASS = 'rank-hidden'
+
 /** Selector matching every shadow-root island host this entrypoint injects */
-export const ISLAND_HOST_SELECTOR = `${OVERLAY_HOST_TAG}, ${RANK_STRIP_HOST_TAG}`
+export const ISLAND_HOST_SELECTOR = `${OVERLAY_HOST_TAG}, ${RANK_STRIP_HOST_TAG}, ${HIDDEN_POST_CARD_HOST_TAG}`
 
 /**
  * Attribute set on the element a rank strip anchors to (the action row on
