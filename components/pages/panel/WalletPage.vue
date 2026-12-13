@@ -58,7 +58,8 @@ const qrSurface = shallowRef('#ffffff')
 /** The mode-class observer, removed before the panel document unmounts */
 let modeObserver: MutationObserver | undefined
 /** The consolidation affordance shared with the Overview page */
-const { consolidating, resultMessage, consolidate } = useConsolidation()
+const { consolidating, resultMessage, consolidationError, consolidate } =
+  useConsolidation()
 /**
  * View computed properties
  */
@@ -443,9 +444,20 @@ async function consolidateFromWallet(): Promise<void> {
         </template>
         <template v-else>Your output set is already consolidated.</template>
       </p>
-      <p v-if="resultMessage" class="mt-1 text-xs text-content-muted" role="status">
+      <p
+        v-if="resultMessage && !consolidationError"
+        class="mt-1 text-xs text-content-muted"
+        role="status"
+      >
         {{ resultMessage }}
       </p>
+      <div v-if="consolidationError" class="mt-1 grid gap-1" role="alert">
+        <p class="text-xs text-danger">{{ resultMessage }}</p>
+        <details class="text-xs">
+          <summary class="cursor-pointer text-content-muted">Details</summary>
+          <p class="mt-1 text-content-muted">{{ consolidationError }}</p>
+        </details>
+      </div>
     </LCard>
 
     <section>

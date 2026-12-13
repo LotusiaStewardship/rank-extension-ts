@@ -3,13 +3,24 @@ import type { OutPoint } from 'chronik-client'
 import type { TransactionOutputRANK } from 'xpi-ts/lib/lokad'
 import type { UIWalletState } from '@/entrypoints/background/stores'
 
+/**
+ * The answer to a failed consolidation (DEV-658): the raw reason the
+ * broadcast or the craft threw. Distinguishable from the success shape
+ * (`string[]`, whose empty array means nothing needed consolidating) so
+ * the panel surfaces the failure instead of the empty success line.
+ */
+interface DefragFailure {
+  defragFailed: true
+  reason: string
+}
+
 interface WalletMessaging {
   'popup:loadSigningKey': () => string
   'popup:loadSeedPhrase': () => string
   'popup:loadWalletState': () => UIWalletState
   'popup:initializeWallet': (seedPhrase: string) => Promise<UIWalletState>
   'popup:needsUtxoConsolidation': () => boolean
-  'popup:defragWallet': () => Promise<string[]>
+  'popup:defragWallet': () => Promise<string[] | DefragFailure>
   'popup:sendLotus': ({
     outAddress,
     outValue,
@@ -32,3 +43,4 @@ interface WalletMessaging {
 
 const walletMessaging = defineExtensionMessaging<WalletMessaging>()
 export { walletMessaging }
+export type { DefragFailure }

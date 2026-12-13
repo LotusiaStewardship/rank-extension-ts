@@ -31,8 +31,11 @@
  * ledger target with its mono handle and mono aggregate line, the mono
  * 13px wallet hero figure, the ink-inversion presets and switches, the
  * Settings ruled sections with their mono uppercase heads and the Opt out
- * link, and the state panels' raised Retry buttons. No copy may carry an em
- * dash.
+ * link, and the state panels' raised Retry buttons. The Wallet page's
+ * consolidation gate (DEV-658) pins the failed defrag surfacing as the
+ * friendly DEV-646 line with the raw reason under Details, and the empty
+ * success line standing only for the genuine no-outputs case. No copy may
+ * carry an em dash.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -862,6 +865,91 @@ describe('WalletPage renders', () => {
       'txn-mempool-conflict',
     )
     expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('surfaces a failed defrag as the friendly line with the raw reason under Details (DEV-658)', async () => {
+    stubFetch([])
+    walletSend.mockImplementation(async (type: string) => {
+      if (type === 'popup:needsUtxoConsolidation') {
+        return true
+      }
+      if (type === 'popup:defragWallet') {
+        return {
+          defragFailed: true,
+          reason:
+            'Failed getting /broadcast-tx (): 400: Broadcast failed: Transaction rejected by mempool: bad-txns-in-belowout, value in (1.00) < value out (2.00)',
+        }
+      }
+      return undefined
+    })
+    const el = await mountPage(WalletPage, {
+      'panel-wallet-state': shallowRef({ ...testStore.walletState }),
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('outputs. Combining them once')
+    })
+    const card = el.querySelector(
+      '[data-testid="consolidation-card"]',
+    ) as HTMLElement
+    const consolidateButton = card.querySelector(
+      'button',
+    ) as HTMLButtonElement
+    expect(consolidateButton.textContent!.trim()).toBe('Consolidate')
+    consolidateButton.click()
+    // the friendly DEV-646 line, not the empty success line, not the raw words
+    await vi.waitFor(() => {
+      expect(card.textContent).toContain(
+        'The coins backing the transaction do not cover the amount plus the fee. Nothing was spent.',
+      )
+    })
+    expect(card.textContent).not.toContain(
+      'No low-value outputs needed consolidating.',
+    )
+    // the raw reason stays available, under Details, never as the headline
+    const alert = card.querySelector('[role="alert"]') as HTMLElement
+    expect(alert).toBeTruthy()
+    expect(alert.querySelector('details')).toBeTruthy()
+    expect(alert.querySelector('details')!.textContent).toContain(
+      'bad-txns-in-belowout',
+    )
+    expect(card.textContent).not.toContain('\u2014')
+  })
+
+  it('keeps the empty success line for the genuine no-outputs defrag (DEV-658)', async () => {
+    stubFetch([])
+    walletSend.mockImplementation(async (type: string) => {
+      if (type === 'popup:needsUtxoConsolidation') {
+        return true
+      }
+      if (type === 'popup:defragWallet') {
+        return []
+      }
+      return undefined
+    })
+    const el = await mountPage(WalletPage, {
+      'panel-wallet-state': shallowRef({ ...testStore.walletState }),
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('outputs. Combining them once')
+    })
+    const card = el.querySelector(
+      '[data-testid="consolidation-card"]',
+    ) as HTMLElement
+    const consolidateButton = card.querySelector(
+      'button',
+    ) as HTMLButtonElement
+    consolidateButton.click()
+    await vi.waitFor(() => {
+      expect(card.textContent).toContain(
+        'No low-value outputs needed consolidating.',
+      )
+    })
+    // the success case carries no failure block and no Details disclosure
+    expect(card.querySelector('[role="alert"]')).toBeNull()
+    expect(card.querySelector('details')).toBeNull()
+    expect(card.textContent).not.toContain('\u2014')
   })
 })
 

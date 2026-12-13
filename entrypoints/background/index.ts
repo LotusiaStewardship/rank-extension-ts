@@ -13,6 +13,7 @@ import {
   walletMessaging,
   panelMessaging,
 } from '@/entrypoints/background/messaging'
+import type { DefragFailure } from '@/entrypoints/background/messaging'
 import { registerDashboardProtocol } from '@/entrypoints/background/modules/dashboard'
 import assert from 'assert'
 
@@ -119,7 +120,10 @@ export default defineBackground({
       }
     })
     /**
-     * Consolidate the wallet's UTXO set
+     * Consolidate the wallet's UTXO set. A success answers the txids,
+     * whose empty array means nothing needed consolidating; a failure
+     * answers the `DefragFailure` shape with the raw reason, so the
+     * panel can tell the two apart (DEV-658).
      */
     walletMessaging.onMessage('popup:defragWallet', async ({ sender }) => {
       try {
@@ -129,7 +133,11 @@ export default defineBackground({
         )) as string[]
       } catch (e) {
         console.error('error during "popup:consolidateWallet"', e)
-        return []
+        const failure: DefragFailure = {
+          defragFailed: true,
+          reason: e instanceof Error ? e.message : String(e),
+        }
+        return failure
       }
     })
     /**
