@@ -34,7 +34,6 @@ import {
 } from '@/entrypoints/background/modules/wallet'
 import { openWorkspace } from '@/entrypoints/popup/open-workspace'
 import {
-  confirmWordsMatch,
   evaluateImportPhrase,
   normalizedVoteAmount,
   pickConfirmPositions,
@@ -84,10 +83,6 @@ const voteAmount = shallowRef('100')
  */
 /** The import field's lifecycle, derived from the paste */
 const importEvaluation = computed(() => evaluateImportPhrase(importPhrase.value))
-/** Whether the confirm gate opens: every typed word matches the phrase */
-const confirmValid = computed(() =>
-  confirmWordsMatch(draftPhrase.value, confirmPositions.value, confirmAnswers.value),
-)
 /** Whether the typed vote amount can be stored */
 const voteAmountValid = computed(
   () => normalizedVoteAmount(voteAmount.value) !== undefined,

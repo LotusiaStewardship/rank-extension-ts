@@ -290,9 +290,9 @@ export const evaluateImportPhrase = (raw: string): ImportEvaluation => {
 /**
  * The registration round the Register step runs: sign the mined instance
  * id with the wallet signing key and hand the signature to the background
- * handler, the one path the Settings page uses. A missing instance id or
- * a failed round answers false and the flow moves on; registration is
- * never a gate.
+ * handler, the one path the Settings page uses. A missing instance id
+ * answers false and nothing is sent; a failed round throws, and the
+ * caller's catch shows the same quiet line. Registration is never a gate.
  * @param deps - The injected round pieces
  * @returns {Promise<boolean>} Whether the opt-in was sent with a signature
  */
