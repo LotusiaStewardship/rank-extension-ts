@@ -388,6 +388,62 @@ describe('WalletPage renders', () => {
     expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
     expect(el.textContent).not.toContain('\u2014')
   })
+
+  it('reduces a rejected Give broadcast to the friendly line and keeps the raw reason under Details', async () => {
+    stubFetch([])
+    walletSend.mockImplementation(async (type: string) => {
+      if (type === 'popup:needsUtxoConsolidation') {
+        return false
+      }
+      if (type === 'popup:sendLotus') {
+        return 'Failed getting /broadcast-tx (): 400: Broadcast failed: Transaction rejected by mempool: txn-mempool-conflict'
+      }
+      return undefined
+    })
+    const el = await mountPage(WalletPage, {
+      'panel-wallet-state': shallowRef({ ...testStore.walletState }),
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Sending is final. There is no undo.')
+    })
+    // any address is valid (the mocked validator) and 1 XPI is within spendable;
+    // the selectors scope to the Give form, since the Receive form above
+    // carries an input with the same data-numeric marker
+    const addressInput = el.querySelector(
+      'form input[spellcheck="false"]',
+    ) as HTMLInputElement
+    const valueInput = el.querySelector(
+      'form input[data-numeric]',
+    ) as HTMLInputElement
+    addressInput.value = 'lotus1qrecipient'
+    addressInput.dispatchEvent(new Event('input'))
+    valueInput.value = '1'
+    valueInput.dispatchEvent(new Event('input'))
+    await nextTick()
+    // the form's submit button, not the page's Give tab; its label carries
+    // the amount once the amount field validates
+    const giveButton = el.querySelector(
+      'form button[type="submit"]',
+    ) as HTMLButtonElement
+    expect(giveButton).toBeTruthy()
+    await vi.waitFor(() => {
+      expect(giveButton.textContent!.trim()).toBe('Give 1 XPI')
+    })
+    giveButton.click()
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain(
+        'Another unconfirmed transaction is already spending the same coins. Nothing was spent.',
+      )
+    })
+    // the raw reason stays available, under Details, never as the headline
+    const alert = el.querySelector('[role="alert"]') as HTMLElement
+    expect(alert.querySelector('details')).toBeTruthy()
+    expect(alert.querySelector('details')!.textContent).toContain(
+      'txn-mempool-conflict',
+    )
+    expect(el.textContent).not.toContain('\u2014')
+  })
 })
 
 describe('CurationPage renders', () => {

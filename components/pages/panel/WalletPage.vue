@@ -20,6 +20,7 @@ import type { UIWalletState } from '@/entrypoints/background/stores/wallet'
 import { walletMessaging } from '@/entrypoints/background/messaging'
 import { WalletTools } from '@/entrypoints/background/modules/wallet'
 import { deserialize, isSha256, toSatoshiUnits } from '@/utils/functions'
+import { friendlyNodeReason } from '@/utils/error-codes'
 import { DEFAULT_EXPLORER_URL } from '@/utils/constants'
 import {
   evaluateGiveAddress,
@@ -78,6 +79,8 @@ const usableRequestAmount = computed(() => {
     ? amount.toLocaleString('en-US', { maximumFractionDigits: 6 })
     : ''
 })
+/** The Give error's friendly line (DEV-646); the raw reason stays under Details */
+const friendlyGiveError = computed(() => friendlyNodeReason(giveError.value))
 /** The Give amount field's validation, truncating overlong fractions in place */
 const outValueStatus = shallowRef<FieldStatus>(undefined)
 watchEffect(() => {
@@ -205,7 +208,8 @@ async function giveLotus(): Promise<void> {
     }
   } catch (e) {
     console.error('wallet: the send failed', e)
-    giveError.value = 'The send failed; try again.'
+    // store the raw text; the render reduces it through friendlyNodeReason
+    giveError.value = e instanceof Error ? e.message : String(e)
   }
   processing.value = false
   await refreshWallet()
@@ -389,7 +393,13 @@ async function consolidateFromWallet(): Promise<void> {
         >
           {{ giveLabel }}
         </button>
-        <p v-if="giveError" class="text-xs text-danger">{{ giveError }}</p>
+        <div v-if="giveError" class="grid gap-1" role="alert">
+          <p class="text-xs text-danger">{{ friendlyGiveError }}</p>
+          <details v-if="giveError !== friendlyGiveError" class="text-xs">
+            <summary class="cursor-pointer text-content-muted">Details</summary>
+            <p class="mt-1 text-content-muted">{{ giveError }}</p>
+          </details>
+        </div>
         <p v-if="giveTxid" class="text-xs text-content-muted" role="status">
           Sent.
           <LLink :href="`${DEFAULT_EXPLORER_URL}/tx/${giveTxid}`" external>View on the explorer</LLink>

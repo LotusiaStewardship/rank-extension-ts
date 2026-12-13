@@ -27,6 +27,7 @@ import { computed } from 'vue'
 import { LInlineNotice, LRankSignalBar, LVoteControl } from '@lotusia/ui'
 import type { VoteDirection } from '@lotusia/ui'
 import type { StripState } from './strip'
+import { friendlyNodeReason } from '@/utils/error-codes'
 import {
   controlLabelFromStrip,
   controlStateFromStrip,
@@ -90,6 +91,14 @@ const signalTier = computed(() => {
 /** The failure notice's reason, verbatim from the node */
 const failureReason = computed(() =>
   props.state.kind === 'failure' ? props.state.failure.reason : '',
+)
+
+/**
+ * The friendly line for the failure's node reason (DEV-646): the Details
+ * disclosure leads with it, and the verbatim reason follows.
+ */
+const friendlyFailureReason = computed(() =>
+  friendlyNodeReason(failureReason.value),
 )
 
 /** The insufficient-funds claim, with the configured price */
@@ -202,7 +211,10 @@ function directionWord(direction: VoteDirection): string {
             </button>
             <details>
               <summary>Details</summary>
-              <p class="notice-mono">{{ failureReason }}</p>
+              <p class="notice-mono">{{ friendlyFailureReason }}</p>
+              <p v-if="failureReason" class="notice-mono">
+                {{ failureReason }}
+              </p>
             </details>
           </div>
         </template>
