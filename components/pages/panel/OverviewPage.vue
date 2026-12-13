@@ -1,0 +1,473 @@
+<script setup lang="ts">
+/**
+ * The Overview page (DEV-631): the user's own wallet and votes in one
+ * place. Own totals, the own-vote ledger with the revealed aggregate on
+ * each row the user's vote created, registration, and wallet health, under
+ * the seven-state contract: the ledger region swaps for `LStatePanel` in
+ * loading, empty, offline, and error, stale keeps the cached aggregates
+ * under a last-sync note, and unauthenticated and insufficient-funds
+ * render as the notices their contract tones ask for.
+ *
+ * No trending, no public ranks, no leaderboards: the ledger is the user's
+ * own votes, and the aggregate appears only because the user's own vote
+ * created the row.
+ */
+import { computed, inject, onMounted, ref, shallowRef, watch } from 'vue'
+import type { Ref } from 'vue'
+/** Vue components */
+import { LInlineNotice, LSkeleton, LStat, LStatePanel } from '@lotusia/ui'
+import type { SurfaceStateOrReady } from '@lotusia/ui'
+/** Types */
+import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
+import type { UIWalletState } from '@/entrypoints/background/stores/wallet'
+import type { RankAggregate } from './rank-aggregates'
+/** Modules */
+import { instanceStore } from '@/entrypoints/background/stores/instance'
+import { settingsStore } from '@/entrypoints/background/stores/settings'
+import { walletMessaging } from '@/entrypoints/background/messaging'
+import { deserialize } from '@/utils/functions'
+import { fetchPostAggregate, aggregateFailureKind } from './rank-aggregates'
+import {
+  resolveOverviewState,
+  resolveLedgerRegionState,
+  type OverviewFacts,
+} from './overview-state'
+import {
+  aggregateLine,
+  formatDateLong,
+  formatDateShort,
+  formatXPI,
+  percentPositive,
+} from './panel-format'
+import { useConsolidation } from './use-consolidation'
+/**
+ * Injected shell state
+ */
+/** The shell's ledger read, in cast order, oldest first */
+const ledgerEntries = inject<Ref<VoteLedgerEntry[]>>('vote-ledger-entries')!
+/** The shell's wallet state */
+const walletState = inject<Ref<UIWalletState | null>>('panel-wallet-state')!
+/** The shell's wallet reload, so consolidation and refreshes reflect at once */
+const refreshWallet = inject<() => Promise<void>>('panel-refresh-wallet')!
+/**
+ * Vue refs
+ */
+/** True until the ledger, registration, and the first aggregate load settle */
+const loading = shallowRef(true)
+/** Registration state from the instance store */
+const registered = shallowRef(false)
+/** The instance's creation timestamp, the Member since figure's source */
+const instanceCreatedAt = shallowRef('')
+/** The current vote amount, in satoshis, from the settings store */
+const voteAmountSats = shallowRef('0')
+/** The wallet can afford the next vote */
+const funded = shallowRef(true)
+/** The revealed aggregates per ledger txid, kept across a failed refresh */
+const aggregates = ref<Record<string, RankAggregate>>({})
+/** How the last aggregate refresh ended */
+const refresh = shallowRef<'none' | 'network' | 'api'>('none')
+/** Whether the wallet's output set needs consolidating, from the background */
+const needsConsolidation = shallowRef(false)
+/** The consolidation affordance shared with the Wallet page */
+const { consolidating, resultMessage, consolidate } = useConsolidation()
+/**
+ * View computed properties
+ */
+/** The facts both state resolutions read */
+const facts = computed<OverviewFacts>(() => ({
+  loading: loading.value,
+  hasEntries: ledgerEntries.value.length > 0,
+  registered: registered.value,
+  funded: funded.value,
+  refreshNetworkFailed: refresh.value === 'network',
+  refreshApiFailed: refresh.value === 'api',
+  hasCachedAggregates: Object.keys(aggregates.value).length > 0,
+}))
+/** The page's contract state, total over the seven */
+const pageState = computed<SurfaceStateOrReady>(() =>
+  resolveOverviewState(facts.value),
+)
+/** The ledger region's contract state */
+const ledgerState = computed<SurfaceStateOrReady>(() =>
+  resolveLedgerRegionState(facts.value),
+)
+/** The unregistered notice stands whenever the instance is unregistered */
+const showRegistrationNotice = computed(
+  () => !loading.value && !registered.value,
+)
+/** The low-balance notice stands whenever the next vote would fail */
+const showFundsNotice = computed(() => !loading.value && !funded.value)
+/** The ledger rows, newest first, with the row's own presentation */
+const rows = computed(() =>
+  [...ledgerEntries.value].reverse().map(entry => {
+    const aggregate = aggregates.value[entry.txid]
+    /** The aggregate dot: the target's lean, or none when nothing is revealed */
+    let lean: 'positive' | 'negative' | 'none' = 'none'
+    if (aggregate) {
+      const { votesPositive, votesNegative } = aggregate
+      lean =
+        votesPositive === 0 && votesNegative === 0
+          ? 'none'
+          : percentPositive(votesPositive, votesNegative) >= 50
+            ? 'positive'
+            : 'negative'
+    }
+    return {
+      entry,
+      verb: entry.direction === 'positive' ? 'Endorse' : 'Flag',
+      isEndorse: entry.direction === 'positive',
+      amount: formatXPI(entry.amountSats),
+      date: formatDateShort(entry.timestamp),
+      /** Undefined while the aggregate never loaded; zero counts render their own line */
+      aggregateLoaded: aggregate !== undefined,
+      line: aggregate
+        ? aggregateLine(aggregate.votesPositive, aggregate.votesNegative)
+        : 'Aggregate unavailable.',
+      lean,
+    }
+  }),
+)
+/** The user's own burned total, the sum of the ledger's own amounts */
+const burnedXPI = computed(() =>
+  formatXPI(
+    ledgerEntries.value.reduce((sum, entry) => sum + entry.amountSats, 0),
+  ),
+)
+/** The output count the wallet health sentence reads */
+const utxoCount = computed(() => {
+  const raw = walletState.value?.utxos
+  if (!raw) {
+    return null
+  }
+  try {
+    return deserialize(raw).size
+  } catch {
+    return null
+  }
+})
+/**
+ * Vue lifecycle hooks
+ */
+onMounted(() => {
+  refreshWallet().then(() => load())
+})
+/**
+ * Functions
+ */
+/**
+ * Load everything the page reads: registration and the vote amount from
+ * the stores, the output-needs flag from the background, then the
+ * aggregates. Failures log and leave the page's neutral defaults.
+ */
+async function load(): Promise<void> {
+  loading.value = true
+  refresh.value = 'none'
+  const [instance, voteSats, needs] = await Promise.allSettled([
+    instanceStore.getInstance(),
+    settingsStore.getVoteAmountSatoshis(),
+    walletMessaging.sendMessage('popup:needsUtxoConsolidation', undefined),
+  ])
+  if (instance.status === 'fulfilled') {
+    registered.value = instance.value.registered === true
+    instanceCreatedAt.value = String(instance.value.createdAt ?? '')
+  } else {
+    console.error('overview: failed to read the instance', instance.reason)
+  }
+  if (voteSats.status === 'fulfilled') {
+    voteAmountSats.value = voteSats.value
+  } else {
+    console.error('overview: failed to read the vote amount', voteSats.reason)
+  }
+  if (needs.status === 'fulfilled') {
+    needsConsolidation.value = needs.value === true
+  } else {
+    // The background answers undefined while its wallet manager has no
+    // runtime; the health block simply does not stand then.
+    needsConsolidation.value = false
+  }
+  updateFunded()
+  await loadAggregates()
+  loading.value = false
+}
+/**
+ * Fetch each ledger row's revealed aggregate, one request per row, keeping
+ * the previous refresh's aggregates for the rows a failed refresh could
+ * not renew. Any network failure reads offline; otherwise any API failure
+ * reads as its own kind.
+ */
+async function loadAggregates(): Promise<void> {
+  const entries = ledgerEntries.value
+  if (entries.length === 0) {
+    aggregates.value = {}
+    refresh.value = 'none'
+    return
+  }
+  const scriptPayload = walletState.value?.scriptPayload ?? ''
+  const results = await Promise.allSettled(
+    entries.map(entry =>
+      fetchPostAggregate(entry.profileId, entry.postId, scriptPayload),
+    ),
+  )
+  const next: Record<string, RankAggregate> = {}
+  let networkFailed = false
+  let apiFailed = false
+  results.forEach((result, index) => {
+    const entry = entries[index]
+    if (!entry) {
+      return
+    }
+    if (result.status === 'fulfilled') {
+      next[entry.txid] = result.value
+    } else if (aggregateFailureKind(result.reason) === 'network') {
+      networkFailed = true
+    } else {
+      apiFailed = true
+    }
+  })
+  if (Object.keys(next).length > 0) {
+    aggregates.value = { ...aggregates.value, ...next }
+  }
+  refresh.value = networkFailed ? 'network' : apiFailed ? 'api' : 'none'
+}
+/**
+ * Re-read the funded fact from the injected wallet state and the loaded
+ * vote amount; satoshi strings compare as BigInt so precision survives.
+ */
+function updateFunded(): void {
+  const spendable = walletState.value?.balance.spendable
+  if (!spendable) {
+    // No wallet state yet cannot mean unfunded; the notice stays quiet.
+    funded.value = true
+    return
+  }
+  funded.value = BigInt(spendable) >= BigInt(voteAmountSats.value || '0')
+}
+/**
+ * The Retry action behind the offline and error panels: re-read everything
+ * and attempt the aggregates again.
+ */
+async function retry(): Promise<void> {
+  await refreshWallet()
+  await load()
+}
+/**
+ * Run a consolidation from the health block, then refresh the wallet and
+ * the needs flag so the block can stand down.
+ */
+async function consolidateFromOverview(): Promise<void> {
+  await consolidate()
+  await refreshWallet()
+  await load()
+}
+/** The wallet balance and registration follow the shell's state changes */
+watch(
+  () => walletState.value?.balance.spendable,
+  () => updateFunded(),
+)
+</script>
+<!--
+  Vue template
+-->
+<template>
+  <div class="flex flex-col gap-[var(--density-section-gap)]">
+    <header>
+      <h1 class="text-lg font-semibold text-content">Overview</h1>
+      <p class="text-sm text-content-muted">
+        Your wallet and your votes, in one place.
+      </p>
+    </header>
+
+    <LInlineNotice
+      v-if="showRegistrationNotice"
+      label="Registration notice"
+      eyebrow="Stewardship"
+      claim="Register to join the news bulletin, engagement rewards, and the onboarding fund."
+    >
+      <template #cta>
+        <a class="l-inline-notice__cta" href="#settings">Register in Settings</a>
+      </template>
+    </LInlineNotice>
+
+
+    <LInlineNotice
+      v-if="showFundsNotice"
+      label="Funds notice"
+      eyebrow="Low balance"
+      tone="warning"
+      claim="Your spendable balance is below your vote amount. Receive Lotus to vote again."
+    />
+
+    <div class="grid grid-cols-2 gap-2">
+      <template v-if="loading">
+        <div class="rounded-xl border border-border bg-surface px-4 py-[var(--density-row-py)]">
+          <LSkeleton class="w-12" />
+          <LSkeleton class="mt-1.5 w-20" />
+        </div>
+        <div class="rounded-xl border border-border bg-surface px-4 py-[var(--density-row-py)]">
+          <LSkeleton class="w-14" />
+          <LSkeleton class="mt-1.5 w-8" />
+        </div>
+        <div class="rounded-xl border border-border bg-surface px-4 py-[var(--density-row-py)]">
+          <LSkeleton class="w-16" />
+          <LSkeleton class="mt-1.5 w-16" />
+        </div>
+        <div class="rounded-xl border border-border bg-surface px-4 py-[var(--density-row-py)]">
+          <LSkeleton class="w-16" />
+          <LSkeleton class="mt-1.5 w-24" />
+        </div>
+      </template>
+      <template v-else>
+        <LStat
+          label="Balance"
+          :value="walletState ? formatXPI(walletState.balance.total) : '0'"
+          unit="XPI"
+        />
+        <LStat label="Votes cast" :value="ledgerEntries.length.toLocaleString('en-US')" />
+        <LStat label="Lotus burned" :value="burnedXPI" unit="XPI" />
+        <LStat
+          label="Member since"
+          :value="registered && instanceCreatedAt ? formatDateLong(instanceCreatedAt) : 'Not yet'"
+        />
+      </template>
+    </div>
+
+    <section>
+      <div class="flex items-baseline justify-between gap-2">
+        <h2 class="text-xs font-semibold text-content">Your votes</h2>
+        <span
+          v-if="loading"
+          class="font-mono text-xs text-content-subtle"
+          aria-live="polite"
+        >
+          Syncing
+        </span>
+        <span v-else-if="ledgerState === 'stale'" class="font-mono text-xs text-content-subtle">
+          From your last sync
+        </span>
+        <span v-else class="font-mono text-xs text-content-subtle">
+          {{ ledgerEntries.length.toLocaleString('en-US') }} cast
+        </span>
+      </div>
+
+      <LStatePanel
+        v-if="ledgerState === 'loading'"
+        :state="ledgerState"
+        live
+        class="mt-2"
+      >
+        <template #title>Loading your ledger.</template>
+        <template #description>
+          Wallet, votes, and totals stay on this device.
+        </template>
+      </LStatePanel>
+
+      <LStatePanel v-else-if="ledgerState === 'empty'" :state="ledgerState" class="mt-2">
+        <template #title>No votes yet.</template>
+        <template #description>
+          Endorse or Flag a post on X to start your ledger.
+        </template>
+      </LStatePanel>
+
+      <LStatePanel v-else-if="ledgerState === 'offline'" :state="ledgerState" class="mt-2">
+        <template #title>Votes not updated.</template>
+        <template #description>
+          Reconnect to load your ledger. Your votes are unaffected.
+        </template>
+        <template #action>
+          <button
+            type="button"
+            class="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-primary-text transition-colors hover:bg-surface-sunken disabled:pointer-events-none disabled:opacity-50"
+            @click="retry"
+          >
+            Retry
+          </button>
+        </template>
+      </LStatePanel>
+
+      <LStatePanel v-else-if="ledgerState === 'error'" :state="ledgerState" class="mt-2">
+        <template #title>Aggregates failed to load.</template>
+        <template #description>
+          The rank service returned an error. Your votes are unaffected.
+        </template>
+        <template #action>
+          <button
+            type="button"
+            class="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-primary-text transition-colors hover:bg-surface-sunken disabled:pointer-events-none disabled:opacity-50"
+            @click="retry"
+          >
+            Retry
+          </button>
+        </template>
+      </LStatePanel>
+
+      <ul v-else-if="rows.length > 0" class="mt-2 divide-y divide-border">
+        <li
+          v-for="row in rows"
+          :key="row.entry.txid"
+          class="grid gap-1 py-2"
+          data-testid="ledger-row"
+        >
+          <div class="flex items-center gap-2">
+            <span
+              class="rounded px-1.5 py-0.5 font-mono text-xs uppercase tracking-wide"
+              :class="row.isEndorse ? 'text-success' : 'text-danger'"
+            >
+              {{ row.verb }}
+            </span>
+            <span data-numeric class="text-xs text-content">{{ row.amount }} XPI</span>
+            <span data-numeric class="ml-auto text-xs text-content-subtle">{{ row.date }}</span>
+          </div>
+          <p class="text-sm leading-snug text-content">
+            {{ row.entry.targetExcerpt }}
+            <span class="text-content-muted">@{{ row.entry.profileId }}</span>
+          </p>
+          <div class="flex items-center gap-1.5 text-xs">
+            <span
+              class="inline-block size-1.5 shrink-0 rounded-full"
+              :class="row.aggregateLoaded
+                ? row.lean === 'positive' ? 'bg-success' : 'bg-danger'
+                : 'bg-content-subtle'"
+              aria-hidden="true"
+            ></span>
+            <span class="text-content-muted">{{ row.line }}</span>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <section
+      v-if="!loading && needsConsolidation && utxoCount !== null"
+      class="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-[var(--density-row-py)]"
+      data-testid="wallet-health"
+    >
+      <div class="min-w-0">
+        <p class="text-[10px] uppercase tracking-[0.16em] text-content-subtle">
+          Wallet health
+        </p>
+        <p class="text-sm text-content-muted">
+          <span data-numeric class="font-semibold text-content">{{ utxoCount }}</span>
+          outputs. Combining them once makes every vote cheaper to spend.
+        </p>
+      </div>
+      <button
+        type="button"
+        :disabled="consolidating"
+        class="shrink-0 rounded-lg border border-border-strong bg-surface-raised px-3 py-1.5 text-xs font-medium text-content transition-colors hover:bg-surface-sunken disabled:pointer-events-none disabled:opacity-50"
+        @click="consolidateFromOverview"
+      >
+        {{ consolidating ? 'Consolidating...' : 'Consolidate' }}
+      </button>
+    </section>
+    <p
+      v-if="!loading && needsConsolidation && resultMessage"
+      class="text-sm text-content-muted"
+      role="status"
+    >
+      {{ resultMessage }}
+    </p>
+  </div>
+</template>
+<!--
+  Vue style
+-->
+<style lang="css"></style>

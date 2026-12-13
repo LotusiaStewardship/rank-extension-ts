@@ -5,6 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Lotusia Workspace</title>
     <meta name="manifest.include" content="['chrome']" />
+    <script>
+      // The panel's pre-paint mode script: pin the stored mode class on the
+      // root before first paint, so the panel opens in the chosen mode
+      // without a flash. This classic inline script cannot import a module,
+      // so it mirrors components/settings/panel-mode.ts (the store is the
+      // authority): same storage key, same read, same root classes, system
+      // stored as no class at all.
+      try {
+        var stored = localStorage.getItem('lotusia:panel:mode')
+        if (stored === 'dark' || stored === 'light') {
+          document.documentElement.classList.add(stored)
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

@@ -1,10 +1,14 @@
 import { fileURLToPath } from 'node:url'
+import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
 // Plain vitest for the pure util layer (no extension runtime needed). The
 // `@` alias mirrors WXT's default so utils import the same way they do
-// inside the extension.
+// inside the extension. The Vue plugin exists for the panel's component
+// render tests (DEV-631); the suite stays node-environment by default and a
+// render test opts into jsdom with a per-file docblock.
 export default defineConfig({
+  plugins: [vue()],
   test: {
     globals: true,
     environment: 'node',

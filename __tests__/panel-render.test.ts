@@ -1,0 +1,473 @@
+// @vitest-environment jsdom
+/**
+ * Render: the panel pages (DEV-631).
+ *
+ * The Overview gate mounts the page once per contract state and proves the
+ * state's expression renders: the region panel for loading, empty, error,
+ * and offline; the cached rows under the last-sync note for stale; the two
+ * notices for unauthenticated and insufficient-funds; and the ready rows
+ * with the revealed aggregate on each row the user's own vote created.
+ * The Settings gate pins the restore action's disabled-until-valid rule
+ * and the About version; the Curation gate pins the sub-fields' dependency
+ * on the hide toggle and the Saved flash. No copy may carry an em dash.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createApp, nextTick, ref, shallowRef } from 'vue'
+import type { App } from 'vue'
+import { SURFACE_STATES } from '@lotusia/ui'
+import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
+import OverviewPage from '@/components/pages/panel/OverviewPage.vue'
+import WalletPage from '@/components/pages/panel/WalletPage.vue'
+import CurationPage from '@/components/pages/panel/CurationPage.vue'
+import SettingsPage from '@/components/pages/panel/SettingsPage.vue'
+
+/** A twelve-word phrase the mocked wallet module accepts */
+const VALID_PHRASE = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu'
+
+/** The mocked settings' stored values, rewritten by the pages' saves */
+const testStore = vi.hoisted(() => {
+  const settingsValues: Record<string, string> = {
+    voteAmount: '100',
+    autoBlurPosts: 'true',
+    autoHideProfiles: 'false',
+    autoHideThreshold: '-5000',
+    autoHidePositiveVoteToggle: 'true',
+    autoHidePositiveVoteThreshold: '50',
+    autoHideIfDownvoted: 'true',
+  }
+  const walletState = {
+    seedPhrase: '',
+    xPrivkey: '',
+    signingKey: '',
+    // jsdom cannot raster the QR's canvas, so the render fixtures carry no
+    // address and the QR branch stays unmounted; the hero and forms assert.
+    address: '',
+    scriptPayload: 'payload-20-bytes',
+    scriptHex: '00',
+    utxos: '[["k",{"value":"100"}]]',
+    balance: { total: '12480000000', spendable: '12480000000' },
+    tipHeight: 100,
+    tipHash: 'tip',
+  }
+  return { settingsValues, walletState }
+})
+
+const walletSend = vi.hoisted(() => vi.fn())
+const instanceSend = vi.hoisted(() => vi.fn())
+
+vi.mock('@/entrypoints/background/messaging', () => ({
+  walletMessaging: { sendMessage: walletSend },
+  instanceMessaging: { sendMessage: instanceSend },
+  panelMessaging: { sendMessage: vi.fn() },
+}))
+
+vi.mock('@/entrypoints/background/stores/instance', () => ({
+  instanceStore: {
+    getInstance: vi.fn(async () => ({
+      registered: true,
+      createdAt: '2026-01-05T00:00:00.000Z',
+      instanceId: 'id',
+    })),
+    getRegisterStatus: vi.fn(async () => true),
+    getInstanceId: vi.fn(async () => 'instance-id'),
+  },
+}))
+
+vi.mock('@/entrypoints/background/stores/settings', () => {
+  const setting = (name: string) => ({
+    getValue: async () => ({
+      name,
+      type: 'input',
+      value: testStore.settingsValues[name]!,
+    }),
+    setValue: async (next: { name: string; value: string }) => {
+      testStore.settingsValues[next.name] = next.value
+    },
+  })
+  return {
+    DefaultExtensionSettings: {
+      voteAmount: { name: 'voteAmount', type: 'input', value: '100' },
+      autoBlurPosts: { name: 'autoBlurPosts', type: 'toggle', value: 'true' },
+      autoHideProfiles: {
+        name: 'autoHideProfiles',
+        type: 'toggle',
+        value: 'true',
+        subSettings: ['autoHideThreshold'],
+      },
+      autoHideThreshold: {
+        name: 'autoHideThreshold',
+        type: 'input',
+        value: '-5000',
+      },
+      autoHidePositiveVoteToggle: {
+        name: 'autoHidePositiveVoteToggle',
+        type: 'toggle',
+        value: 'true',
+      },
+      autoHidePositiveVoteThreshold: {
+        name: 'autoHidePositiveVoteThreshold',
+        type: 'slider',
+        value: '50',
+      },
+      autoHideIfDownvoted: {
+        name: 'autoHideIfDownvoted',
+        type: 'toggle',
+        value: 'true',
+      },
+    },
+    settingsStore: {
+      getVoteAmountSatoshis: async () => '100000000',
+      voteAmountStorageItem: setting('voteAmount'),
+      autoBlurPostsStorageItem: setting('autoBlurPosts'),
+      autoHideProfilesStorageItem: setting('autoHideProfiles'),
+      autoHideThresholdStorageItem: setting('autoHideThreshold'),
+      autoHidePositiveVoteToggleStorageItem: setting('autoHidePositiveVoteToggle'),
+      autoHidePositiveVoteThresholdStorageItem: setting('autoHidePositiveVoteThreshold'),
+      autoHideIfDownvotedStorageItem: setting('autoHideIfDownvoted'),
+    },
+  }
+})
+
+vi.mock('@/entrypoints/background/modules/wallet', () => ({
+  WalletTools: {
+    isValidAddress: vi.fn(() => true),
+    signMessage: vi.fn(() => 'signature'),
+  },
+  WalletBuilder: {
+    isValidSeedPhrase: vi.fn((phrase: string) => phrase === VALID_PHRASE),
+  },
+}))
+
+/** One ledger entry, the user's own vote */
+function entry(overrides: Partial<VoteLedgerEntry> = {}): VoteLedgerEntry {
+  return {
+    postId: 'post-1',
+    profileId: 'wren',
+    direction: 'positive',
+    amountSats: 100_000_000,
+    targetExcerpt: 'The news bulletin goes to every new wallet.',
+    timestamp: '2026-12-12T00:00:00.000Z',
+    txid: 'aa'.repeat(32),
+    ...overrides,
+  }
+}
+
+/** The refs the shell provides, preloaded per scenario */
+function shellProvides(entries: VoteLedgerEntry[]) {
+  return {
+    'vote-ledger-entries': ref<VoteLedgerEntry[]>(entries),
+    'panel-wallet-state': shallowRef({ ...testStore.walletState }),
+    'panel-refresh-wallet': async () => {},
+  }
+}
+
+/** The mounted apps, unmounted in afterEach so no pending work outlives a test */
+const mountedApps: Array<App> = []
+
+/** Mount one page into the document with the shell provides, return its root */
+async function mountPage(
+  component: unknown,
+  provides: Record<string, unknown>,
+): Promise<HTMLElement> {
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const app = createApp(component as never)
+  for (const [key, value] of Object.entries(provides)) {
+    app.provide(key, value)
+  }
+  app.mount(el)
+  mountedApps.push(app)
+  return el
+}
+
+/** The fetch stub answers: one entry per queued response */
+function stubFetch(responses: Array<() => Promise<unknown>>): void {
+  let call = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => {
+      const answer = responses[Math.min(call, responses.length - 1)]!
+      call += 1
+      return answer()
+    }),
+  )
+}
+
+const fetchOk = (body: unknown) => async () => ({
+  ok: true,
+  status: 200,
+  json: async () => body,
+})
+const fetchApiError = async () => ({ ok: false, status: 500 })
+const fetchNetworkError = async () => {
+  throw new TypeError('network down')
+}
+
+beforeEach(() => {
+  walletSend.mockReset()
+  instanceSend.mockReset()
+  walletSend.mockImplementation(async (type: string) => {
+    if (type === 'popup:loadWalletState') {
+      return { ...testStore.walletState }
+    }
+    if (type === 'popup:needsUtxoConsolidation') {
+      return false
+    }
+    return undefined
+  })
+  ;(globalThis as unknown as Record<string, unknown>).browser = {
+    runtime: { getManifest: () => ({ version: '2.0.0' }) },
+  }
+})
+
+afterEach(() => {
+  while (mountedApps.length > 0) {
+    mountedApps.pop()?.unmount()
+  }
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+})
+
+/** The seven-state gate: each contract state renders its own expression */
+describe('OverviewPage renders every contract state', () => {
+  for (const state of SURFACE_STATES) {
+    it(`renders ${state}`, async () => {
+      let el: HTMLElement
+      if (state === 'loading') {
+        // The instance read never settles, so loading stands
+        vi.mocked(
+          (await import('@/entrypoints/background/stores/instance'))
+            .instanceStore.getInstance,
+        ).mockImplementationOnce(() => new Promise(() => {}))
+        stubFetch([])
+        el = await mountPage(OverviewPage, shellProvides([entry()]))
+        await vi.waitFor(() => {
+          expect(el.querySelector('[data-state="loading"]')).toBeTruthy()
+        })
+        expect(el.textContent).toContain('Loading your ledger.')
+      } else if (state === 'empty') {
+        stubFetch([])
+        el = await mountPage(OverviewPage, shellProvides([]))
+        await vi.waitFor(() => {
+          expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
+        })
+        expect(el.textContent).toContain('No votes yet.')
+        expect(el.textContent).toContain('0 cast')
+      } else if (state === 'error') {
+        stubFetch([fetchApiError])
+        el = await mountPage(OverviewPage, shellProvides([entry()]))
+        await vi.waitFor(() => {
+          expect(el.querySelector('[data-state="error"]')).toBeTruthy()
+        })
+        expect(el.textContent).toContain('Aggregates failed to load.')
+      } else if (state === 'offline') {
+        stubFetch([fetchNetworkError])
+        el = await mountPage(OverviewPage, shellProvides([entry()]))
+        await vi.waitFor(() => {
+          expect(el.querySelector('[data-state="offline"]')).toBeTruthy()
+        })
+        expect(el.textContent).toContain('Votes not updated.')
+        expect(el.textContent).toContain('Retry')
+      } else if (state === 'stale') {
+        // One row refreshes, the next fails at the API: cache stands, note shows
+        stubFetch([
+          fetchOk({ votesPositive: 24, votesNegative: 3 }),
+          fetchApiError,
+        ])
+        el = await mountPage(
+          OverviewPage,
+          shellProvides([
+            entry({ txid: 'aa'.repeat(32) }),
+            entry({ txid: 'bb'.repeat(32), direction: 'negative' }),
+          ]),
+        )
+        await vi.waitFor(() => {
+          expect(
+            el.querySelectorAll('[data-testid="ledger-row"]'),
+          ).toHaveLength(2)
+        })
+        expect(el.textContent).toContain('From your last sync')
+        expect(el.textContent).toContain('89% positive')
+        expect(el.textContent).toContain('Aggregate unavailable.')
+      } else if (state === 'unauthenticated') {
+        vi.mocked(
+          (await import('@/entrypoints/background/stores/instance'))
+            .instanceStore.getInstance,
+        ).mockImplementationOnce(async () => ({
+          registered: false,
+          createdAt: '',
+          instanceId: 'id',
+          runtimeId: 'runtime',
+          startTime: '',
+          nonce: 0,
+          authorizationHeader: '',
+        }))
+        stubFetch([])
+        el = await mountPage(OverviewPage, shellProvides([]))
+        await vi.waitFor(() => {
+          expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
+        })
+        expect(el.textContent).toContain(
+          'Register to join the news bulletin, engagement rewards, and the onboarding fund.',
+        )
+        const cta = el.querySelector('a[href="#settings"]')
+        expect(cta?.textContent).toContain('Register in Settings')
+      } else {
+        // insufficient-funds: the spendable balance sits below the vote amount
+        const provides = shellProvides([])
+        const wallet = provides['panel-wallet-state'] as { value: unknown }
+        wallet.value = {
+          ...testStore.walletState,
+          balance: { total: '50000000', spendable: '50000000' },
+        }
+        stubFetch([])
+        el = await mountPage(OverviewPage, provides)
+        await vi.waitFor(() => {
+          expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
+        })
+        expect(el.textContent).toContain('Receive Lotus to vote again.')
+      }
+      // The house rule, checked on every state's render
+      expect(el.textContent).not.toContain('\u2014')
+      })
+  }
+
+  it('fetches each row aggregate with the wallet script payload', async () => {
+    const fetchMock = vi.fn(fetchOk({ votesPositive: 1, votesNegative: 0 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const el = await mountPage(OverviewPage, shellProvides([entry()]))
+    await vi.waitFor(() => {
+      expect(el.querySelectorAll('[data-testid="ledger-row"]')).toHaveLength(1)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const url = (fetchMock.mock.calls[0] as unknown as [string])[0]!
+    expect(url).toContain('/twitter/wren/post-1')
+    expect(url).toContain('scriptPayload=payload-20-bytes')
+  })
+})
+
+describe('OverviewPage renders ready', () => {
+  it('renders the rows with the revealed aggregate and the own totals', async () => {
+    stubFetch([fetchOk({ votesPositive: 24, votesNegative: 3 })])
+    const el = await mountPage(OverviewPage, shellProvides([entry()]))
+    await vi.waitFor(() => {
+      expect(el.querySelectorAll('[data-testid="ledger-row"]')).toHaveLength(1)
+    })
+    expect(el.querySelector('[data-state]')).toBeNull()
+    expect(el.textContent).toContain('Endorse')
+    expect(el.textContent).toContain('89% positive')
+    expect(el.textContent).toContain('24 Endorse, 3 Flag')
+    expect(el.textContent).toContain('@wren')
+    // The same formatter and locale the page uses, so the assertion is timezone-proof
+    const memberSince = new Date('2026-01-05T00:00:00.000Z').toLocaleDateString(
+      'en-US',
+      { month: 'short', day: 'numeric', year: 'numeric' },
+    )
+    expect(el.textContent).toContain(memberSince)
+    expect(el.textContent).toContain('100 XPI')
+    expect(el.textContent).not.toContain('\u2014')
+  })
+})
+
+describe('WalletPage renders', () => {
+  it('shows the hero, the consolidation card, and the known-transactions empty state', async () => {
+    stubFetch([])
+    const el = await mountPage(WalletPage, {
+      'panel-wallet-state': shallowRef({ ...testStore.walletState }),
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('12,480')
+    })
+    expect(el.textContent).toContain('Sending is final. There is no undo.')
+    expect(el.textContent).toContain('No transactions yet.')
+    expect(el.textContent).toContain('Your output set is already consolidated.')
+    expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
+    expect(el.textContent).not.toContain('\u2014')
+  })
+})
+
+describe('CurationPage renders', () => {
+  it('keeps the hide sub-fields behind the hide toggle', async () => {
+    stubFetch([])
+    testStore.settingsValues['autoHideProfiles'] = 'false'
+    const el = await mountPage(CurationPage, {})
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Hide low-value creators')
+    })
+    expect(el.querySelector('[data-testid="hide-subfields"]')).toBeNull()
+    const hideSwitch = el.querySelector(
+      'button[aria-label="Hide low-value creators"]',
+    ) as HTMLButtonElement
+    hideSwitch.click()
+    await nextTick()
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="hide-subfields"]')).toBeTruthy()
+    })
+    expect(el.textContent).toContain('Rank threshold')
+    expect(el.textContent).toContain('XPI')
+    expect(el.textContent).not.toContain('\u2014')
+    testStore.settingsValues['autoHideProfiles'] = 'false'
+  })
+
+  it('saves a preset and flashes the Saved indicator', async () => {
+    stubFetch([])
+    const el = await mountPage(CurationPage, {})
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Vote amount')
+    })
+    const preset = Array.from(el.querySelectorAll('button')).find(button =>
+      button.textContent!.trim().startsWith('10'),
+    ) as HTMLButtonElement
+    preset.click()
+    await vi.waitFor(() => {
+      expect(testStore.settingsValues['voteAmount']).toBe('10')
+      expect(el.textContent).toContain('Saved')
+    })
+    testStore.settingsValues['voteAmount'] = '100'
+  })
+})
+
+describe('SettingsPage renders', () => {
+  it('disables the restore action until the phrase validates', async () => {
+    stubFetch([])
+    const el = await mountPage(SettingsPage, {
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Restore wallet')
+    })
+    const button = el.querySelector(
+      '[data-testid="restore-button"]',
+    ) as HTMLButtonElement
+    const textarea = el.querySelector(
+      'textarea[placeholder="12 words, separated by spaces"]',
+    ) as HTMLTextAreaElement
+    expect(button.disabled).toBe(true)
+    textarea.value = 'not a phrase'
+    textarea.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(button.disabled).toBe(true)
+    textarea.value = VALID_PHRASE
+    textarea.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(button.disabled).toBe(false)
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('carries the warning notice, the registration badge, and the extension version', async () => {
+    stubFetch([])
+    const el = await mountPage(SettingsPage, {
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('2.0.0')
+    })
+    expect(el.textContent).toContain(
+      'Anyone with these words can spend your Lotus.',
+    )
+    expect(el.textContent).toContain('Registered')
+    expect(el.textContent).not.toContain('0.12.2')
+  })
+})
