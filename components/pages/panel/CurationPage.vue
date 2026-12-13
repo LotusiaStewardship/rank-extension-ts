@@ -83,12 +83,12 @@ async function loadSettings(): Promise<void> {
       settingsStore.autoHidePositiveVoteThresholdStorageItem.getValue(),
       settingsStore.autoHideIfDownvotedStorageItem.getValue(),
     ])
-    voteAmount.value = voteAmountSetting.value
-    autoBlurPosts.value = blurSetting.value === 'true'
-    autoHideProfiles.value = hideSetting.value === 'true'
-    autoHideThreshold.value = thresholdSetting.value
-    positiveVoteRatio.value = parseInt(ratioSetting.value, 10) || 0
-    autoHideIfDownvoted.value = downvotedSetting.value === 'true'
+    voteAmount.value = voteAmountSetting?.value ?? '100'
+    autoBlurPosts.value = blurSetting?.value === 'true'
+    autoHideProfiles.value = hideSetting?.value === 'true'
+    autoHideThreshold.value = thresholdSetting?.value ?? '-5000'
+    positiveVoteRatio.value = parseInt(ratioSetting?.value ?? '', 10) || 0
+    autoHideIfDownvoted.value = downvotedSetting?.value === 'true'
   } catch (e) {
     console.error('curation: failed to load the settings', e)
   }

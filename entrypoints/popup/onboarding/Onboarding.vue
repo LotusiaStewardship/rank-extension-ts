@@ -196,9 +196,23 @@ async function register(): Promise<void> {
   registerError.value = ''
   try {
     const sent = await submitRegistration({
-      getInstanceId: () => instanceStore.getInstanceId(),
-      loadSigningKey: () =>
-        walletMessaging.sendMessage('popup:loadSigningKey', undefined),
+      getInstanceId: async () => {
+        const instanceId = await instanceStore.getInstanceId()
+        if (!instanceId) {
+          throw new Error('the instance id is unavailable')
+        }
+        return instanceId
+      },
+      loadSigningKey: async () => {
+        const signingKey = await walletMessaging.sendMessage(
+          'popup:loadSigningKey',
+          undefined,
+        )
+        if (!signingKey) {
+          throw new Error('the wallet signing key is unavailable')
+        }
+        return signingKey
+      },
       sign: (payload, signingKey) =>
         WalletTools.signMessage(payload, signingKey),
       register: data =>

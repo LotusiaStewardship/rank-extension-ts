@@ -198,7 +198,7 @@ class SettingsStore {
    */
   async getVoteAmountSatoshis(): Promise<string> {
     const setting = await this.voteAmountStorageItem.getValue()
-    return toSatoshiUnits(setting.value).toString()
+    return toSatoshiUnits(setting?.value ?? '0').toString()
   }
   /**
    * Get the `autoBlurPosts` value
@@ -206,7 +206,7 @@ class SettingsStore {
    */
   async getAutoBlurPosts(): Promise<boolean> {
     const setting = await this.autoBlurPostsStorageItem.getValue()
-    return setting.value === 'true'
+    return setting?.value === 'true'
   }
   /**
    * Get the `autoHideProfiles` value
@@ -214,7 +214,7 @@ class SettingsStore {
    */
   async getAutoHideProfiles(): Promise<boolean> {
     const setting = await this.autoHideProfilesStorageItem.getValue()
-    return setting.value === 'true'
+    return setting?.value === 'true'
   }
   /**
    * Get the `autoHideThreshold` value converted to satoshis
@@ -222,7 +222,7 @@ class SettingsStore {
    */
   async getAutoHideThresholdSatoshis(): Promise<string> {
     const setting = await this.autoHideThresholdStorageItem.getValue()
-    return toSatoshiUnits(setting.value).toString()
+    return toSatoshiUnits(setting?.value ?? '0').toString()
   }
   /**
    * Get the `autoHidePositiveVoteToggle` value
@@ -230,7 +230,7 @@ class SettingsStore {
    */
   async getAutoHidePositiveVoteToggle(): Promise<boolean> {
     const setting = await this.autoHidePositiveVoteToggleStorageItem.getValue()
-    return setting.value === 'true'
+    return setting?.value === 'true'
   }
   /**
    * Get the `autoHidePositiveVoteThreshold` value
@@ -239,7 +239,7 @@ class SettingsStore {
   async getAutoHideUpvoteThresholdPercentage(): Promise<number> {
     const setting =
       await this.autoHidePositiveVoteThresholdStorageItem.getValue()
-    return parseInt(setting.value)
+    return setting ? parseInt(setting.value) : 0
   }
   /**
    * Get the `autoHideIfDownvoted` value
@@ -247,7 +247,7 @@ class SettingsStore {
    */
   async getAutoHideIfDownvoted(): Promise<boolean> {
     const setting = await this.autoHideIfDownvotedStorageItem.getValue()
-    return setting.value === 'true'
+    return setting?.value === 'true'
   }
 }
 

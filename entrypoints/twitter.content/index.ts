@@ -314,28 +314,35 @@ export default defineContentScript({
       refreshAllStrips()
     })
     settingsStore.voteAmountStorageItem.watch(async setting => {
+      if (!setting) return
       SETTINGS.voteAmount = toSatoshiUnits(setting.value).toString()
       // the vote amount is the strip's visible price and its insufficiency gate
       refreshAllStrips()
     })
     settingsStore.autoBlurPostsStorageItem.watch(async setting => {
+      if (!setting) return
       SETTINGS.autoBlurPosts = setting.value === 'true'
     })
     settingsStore.autoHideProfilesStorageItem.watch(async setting => {
+      if (!setting) return
       SETTINGS.autoHideProfiles = setting.value === 'true'
     })
     settingsStore.autoHideThresholdStorageItem.watch(async setting => {
+      if (!setting) return
       SETTINGS.autoHideThreshold = toSatoshiUnits(setting.value).toString()
     })
     settingsStore.autoHidePositiveVoteToggleStorageItem.watch(async setting => {
+      if (!setting) return
       SETTINGS.autoHidePositiveVoteToggle = setting.value === 'true'
     })
     settingsStore.autoHidePositiveVoteThresholdStorageItem.watch(
       async setting => {
+        if (!setting) return
         SETTINGS.autoHidePositiveVoteThreshold = parseInt(setting.value)
       },
     )
     settingsStore.autoHideIfDownvotedStorageItem.watch(async setting => {
+      if (!setting) return
       SETTINGS.autoHideIfDownvoted = setting.value === 'true'
     })
     // The own-vote ledger is the avatar badge's reveal source (DEV-629,

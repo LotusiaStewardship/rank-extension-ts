@@ -103,9 +103,11 @@ class InstanceStore {
    * @returns {Promise<string>}
    */
   async getAuthorizationHeader(): Promise<string> {
-    return await (
-      this.wxtStorageItems.authorizationHeader as WxtStorageItemString
-    ).getValue()
+    return (
+      (await (
+        this.wxtStorageItems.authorizationHeader as WxtStorageItemString
+      ).getValue()) ?? ''
+    )
   }
   /**
    * Set the `authorizationHeader` value in localStorage

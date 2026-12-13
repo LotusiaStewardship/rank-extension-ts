@@ -190,7 +190,7 @@ class WalletStore {
    * @returns {Promise<boolean>} `true` once the user confirmed the backup
    */
   async getBackupConfirmed(): Promise<boolean> {
-    return await this.backupConfirmedItem.getValue()
+    return (await this.backupConfirmedItem.getValue()) ?? false
   }
   /**
    * Write the backup confirmation flag (DEV-634). The onboarding flow

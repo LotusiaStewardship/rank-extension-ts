@@ -132,9 +132,9 @@ onBeforeUnmount(() => {
 onMounted(async () => {
   // hydrate refs from storage
   backupConfirmed.value = await walletStore.getBackupConfirmed()
-  instanceId.value = await instanceStore.getInstanceId()
+  instanceId.value = (await instanceStore.getInstanceId()) ?? ''
   authorizationHeader.value = await instanceStore.getAuthorizationHeader()
-  registerStatus.value = await instanceStore.getRegisterStatus()
+  registerStatus.value = (await instanceStore.getRegisterStatus()) ?? false
   watchers.set(
     'backup',
     walletStore.backupConfirmedStorageItem.watch(confirmed => {
@@ -144,7 +144,7 @@ onMounted(async () => {
   watchers.set(
     'instanceId',
     instanceStore.instanceIdStorageItem.watch(newInstanceId => {
-      instanceId.value = newInstanceId
+      instanceId.value = newInstanceId ?? ''
     }),
   )
   watchers.set(
