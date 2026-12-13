@@ -2,6 +2,7 @@ import assert from 'assert'
 // Storage value types
 type WxtStorageValueString = string
 type WxtStorageValueNumber = number
+type WxtStorageValueBoolean = boolean
 type WxtStorageValueObject = WalletBalance
 // Storage item definition types
 type WxtStorageItemString = ReturnType<
@@ -10,12 +11,16 @@ type WxtStorageItemString = ReturnType<
 type WxtStorageItemNumber = ReturnType<
   typeof storage.defineItem<WxtStorageValueNumber>
 >
+type WxtStorageItemBoolean = ReturnType<
+  typeof storage.defineItem<WxtStorageValueBoolean>
+>
 type WxtStorageItemObject = ReturnType<
   typeof storage.defineItem<WxtStorageValueObject>
 >
 type WxtStorageItem =
   | WxtStorageItemString
   | WxtStorageItemNumber
+  | WxtStorageItemBoolean
   | WxtStorageItemObject
 
 /** Object containing the total, spendable, and immature balances of the wallet */
@@ -62,8 +67,21 @@ export const DefaultWalletState: WalletState = {
 
 class WalletStore {
   private wxtStorageItems: Record<keyof WalletState, WxtStorageItem>
+  /**
+   * Confirmation that the user backed up the recovery phrase (DEV-632).
+   * Deliberately outside `wxtStorageItems`: it is not wallet state, so the
+   * wholesale wallet saves and loads must never carry it. The popup reads
+   * it for the backup reminder; the onboarding flow writes it.
+   */
+  private backupConfirmedItem: WxtStorageItemBoolean
 
   constructor() {
+    this.backupConfirmedItem = storage.defineItem<WxtStorageValueBoolean>(
+      'local:wallet:backupConfirmed',
+      {
+        init: () => false,
+      },
+    )
     this.wxtStorageItems = {
       seedPhrase: storage.defineItem<WxtStorageValueString>(
         'local:wallet:seedPhrase',
@@ -158,6 +176,21 @@ class WalletStore {
   /** Popup UI tracks changes to tip hash */
   get tipHashStorageItem() {
     return this.wxtStorageItems.tipHash
+  }
+  /**
+   * The backup confirmation flag's storage item (DEV-632). The popup reads
+   * and watches it for the backup reminder; the onboarding flow writes it.
+   * @returns {WxtStorageItemBoolean}
+   */
+  get backupConfirmedStorageItem(): WxtStorageItemBoolean {
+    return this.backupConfirmedItem
+  }
+  /**
+   * Read the backup confirmation flag
+   * @returns {Promise<boolean>} `true` once the user confirmed the backup
+   */
+  async getBackupConfirmed(): Promise<boolean> {
+    return await this.backupConfirmedItem.getValue()
   }
   /** Returns `true` if a wallet has already been initialized, `false` otherwise */
   hasSeedPhrase = async () => {

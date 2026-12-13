@@ -1,17 +1,79 @@
 <script lang="ts" setup>
+/**
+ * The popup shell (DEV-632): the glance's chrome, header and footer
+ * pinned, body scrollable, one scroll and no tabs. The glance is the
+ * home surface; Receive and Give open their pages and a quiet link
+ * returns. The Open workspace footer button replaces the floating link
+ * the base carried as a placeholder (DEV-629).
+ */
+/** Vue components */
 import { LApp, LLink } from '@lotusia/ui'
-import MainLayout from '@/components/layouts/Main.vue'
+import GlanceHeader from '@/components/pages/popup/GlanceHeader.vue'
+import Glance from '@/components/pages/popup/Glance.vue'
+import GlanceFooter from '@/components/pages/popup/GlanceFooter.vue'
+import ReceiveLotusPage from '@/components/pages/ReceiveLotus.vue'
+import GiveLotusPage from '@/components/pages/GiveLotus.vue'
+import LoadingSpinnerMessage from '@/components/LoadingSpinnerMessage.vue'
+/** Types */
+import type {
+  UIWalletState,
+  WalletBalance,
+} from '@/entrypoints/background/stores/wallet'
 /** Modules */
+import { walletMessaging } from '@/entrypoints/background/messaging'
+import { walletStore } from '@/entrypoints/background/stores/wallet'
+import { settingsStore } from '@/entrypoints/background/stores/settings'
+import { WalletBuilder } from '@/entrypoints/background/modules/wallet'
+import { isWalletEmpty } from './glance'
 import { openWorkspace } from './open-workspace'
-/** Firefox keeps the popup only: the constant compiles the affordance out of its build */
-const showOpenWorkspace = import.meta.env.BROWSER !== 'firefox'
+/**
+ * Local types
+ */
+/** Which surface the body shows; no tabs, one scroll */
+type Page = 'glance' | 'receive' | 'give'
+/**
+ * Constants
+ */
+const { sendMessage } = walletMessaging
 /** Height of the popup window, in pixels */
 const windowHeight = shallowRef('')
 /** Width of the popup window, in pixels */
 const windowWidth = shallowRef('')
+/** Current spendable Lotus balance */
+const walletBalance = ref<WalletBalance>({
+  total: '0',
+  spendable: '0',
+})
+/** Current Lotus address for send/receive/RANK */
+const walletAddress = shallowRef('')
+/** Current Lotus scriptPayload for API calls */
+const walletScriptPayload = shallowRef('')
+/** Loading message */
+const loadingMessage = shallowRef('Initializing...')
+/** Which surface the body shows */
+const activePage = shallowRef<Page>('glance')
+/** The configured vote price, in XPI, for the footer price line */
+const votePrice = shallowRef('100')
+/**
+ * View computed properties
+ */
+/** This is true to indicate that all required runtime values have been initialized */
+const initialized = computed(
+  () =>
+    Boolean(walletAddress.value) && Boolean(walletScriptPayload.value),
+)
+/** The wallet holds no Lotus: the footer swaps its primary action */
+const walletEmpty = computed(() => isWalletEmpty(walletBalance.value.total))
+/** The balance watcher stays alive exactly as long as the popup document */
+const unwatchBalance = walletStore.balanceStorageItem.watch(
+  newValue => (walletBalance.value = newValue as WalletBalance),
+)
 /**
  * Vue lifecycle hooks
  */
+onBeforeUnmount(() => {
+  unwatchBalance()
+})
 onMounted(() => {
   browser.extension.getViews().map(view => {
     // @wxt-dev/browser types getViews() as a narrow Window without the DOM
@@ -30,10 +92,64 @@ onMounted(() => {
       windowWidth.value = '380px'
     }
   })
+  initialize()
+})
+onMounted(async () => {
+  // the footer price line reads the configured vote amount, in XPI
+  const setting = await settingsStore.voteAmountStorageItem.getValue()
+  votePrice.value = Number(setting?.value ?? '100').toLocaleString('en-US', {
+    maximumFractionDigits: 6,
+  })
 })
 /**
  * Functions
  */
+/**
+ * Initializes the wallet by either using the provided seed phrase or generating a new one.
+ * @param seedPhrase The optional seed phrase to use for wallet setup
+ */
+async function getWalletState(
+  seedPhrase?: string,
+): Promise<UIWalletState | undefined> {
+  // use the provided seed phrase to generate new walletState
+  if (seedPhrase) {
+    return await sendMessage('popup:initializeWallet', seedPhrase)
+  }
+  // check for existing seed phrase
+  const hasSeedPhrase = await walletStore.hasSeedPhrase()
+  // if no seed phrase, generate new seed and build walletState
+  if (!hasSeedPhrase) {
+    return await sendMessage(
+      'popup:initializeWallet',
+      WalletBuilder.newMnemonic().toString(),
+    )
+  }
+  // load and return existing walletState; the background answers undefined
+  // while its wallet manager has no runtime (its init failed at startup)
+  return await sendMessage('popup:loadWalletState', undefined)
+}
+/**
+ * Applies the provided wallet state to the Vue refs for runtime operation.
+ * Restoring a seed phrase re-runs this with the new phrase. Consolidation
+ * is user-invoked from the workspace settings (the popup carries no
+ * settings affordance in v2; DEV-631 owns the workspace settings page).
+ * Initialization never defragments the wallet.
+ * @param seedPhrase The optional seed phrase to restore the wallet from
+ */
+async function initialize(seedPhrase?: string): Promise<void> {
+  // clear the runtime values so a restore rebuilds them from scratch
+  walletAddress.value = ''
+  walletScriptPayload.value = ''
+  const walletState = await getWalletState(seedPhrase)
+  if (!walletState) {
+    loadingMessage.value = 'Waiting for the wallet to initialize...'
+    return
+  }
+  // update reactive values to complete initialization
+  walletAddress.value = walletState.address
+  walletBalance.value = walletState.balance
+  walletScriptPayload.value = walletState.scriptPayload
+}
 /** A failed open must not surface as an unhandled rejection in the popup */
 function openWorkspaceFromPopup(): void {
   openWorkspace().catch(e =>
@@ -44,15 +160,44 @@ function openWorkspaceFromPopup(): void {
 
 <template>
   <LApp class="popup-container w-full h-full">
-    <MainLayout />
-    <LLink
-      v-if="showOpenWorkspace"
-      class="open-workspace"
-      href="#workspace"
-      @click.prevent="openWorkspaceFromPopup"
-    >
-      Open workspace
-    </LLink>
+    <GlanceHeader :total-balance="walletBalance.total" />
+    <main class="hidden-scrollbar min-h-0 grow overflow-y-auto px-3 py-3">
+      <LoadingSpinnerMessage v-if="!initialized" :message="loadingMessage" />
+      <template v-else>
+        <Glance
+          v-if="activePage === 'glance'"
+          :address="walletAddress"
+          :balance="walletBalance"
+          :script-payload="walletScriptPayload"
+          @receive="activePage = 'receive'"
+          @give="activePage = 'give'"
+        />
+        <template v-else>
+          <div class="pb-1">
+            <LLink href="#glance" @click.prevent="activePage = 'glance'">
+              Back to the glance
+            </LLink>
+          </div>
+          <ReceiveLotusPage
+            v-if="activePage === 'receive'"
+            :address="walletAddress"
+          />
+          <GiveLotusPage
+            v-else
+            :spendable-balance="walletBalance.spendable"
+          />
+        </template>
+      </template>
+    </main>
+    <footer v-if="initialized && activePage === 'glance'" class="shrink-0">
+      <GlanceFooter
+        :empty="walletEmpty"
+        :price="votePrice"
+        @receive="activePage = 'receive'"
+        @give="activePage = 'give'"
+        @open-workspace="openWorkspaceFromPopup"
+      />
+    </footer>
   </LApp>
 </template>
 
@@ -65,10 +210,11 @@ function openWorkspaceFromPopup(): void {
   overflow: hidden;
 }
 
-.open-workspace {
-  position: fixed;
-  right: 0.75rem;
-  bottom: 5.5rem;
-  z-index: 10;
+.hidden-scrollbar {
+  scrollbar-width: none;
+}
+
+.hidden-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 </style>
