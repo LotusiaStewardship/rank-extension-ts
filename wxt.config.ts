@@ -43,6 +43,19 @@ export default defineConfig({
         //ignoreDynamicRequires: true,
         //transformMixedEsModules: true,
       },
+      // The shadow stylesheet references the bundled fonts through relative
+      // paths precisely so Vite processes them (DEV-649): its CSS is injected
+      // as text on the x.com document, where a root-absolute /fonts/ URL would
+      // resolve against x.com instead of the extension. Inlining the woff2
+      // files as data URIs in the built CSS chunk needs no extension id and no
+      // web_accessible_resources entry, and x.com's CSP allows `data:` in
+      // `font-src`. Returning `undefined` for every non-font asset keeps the
+      // default inline limit, so nothing else changes shape.
+      assetsInlineLimit(filePath, content) {
+        return filePath.endsWith('.woff2') && content.byteLength < 1024 * 1024
+          ? true
+          : undefined
+      },
     },
     plugins: [
       tailwindcss(),
