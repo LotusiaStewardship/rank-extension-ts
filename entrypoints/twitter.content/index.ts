@@ -30,7 +30,17 @@ import { walletMessaging } from '@/entrypoints/background/messaging'
 import type { WalletBalance } from '@/entrypoints/background/stores/wallet'
 import { walletStore } from '@/entrypoints/background/stores/wallet'
 import { settingsStore } from '@/entrypoints/background/stores/settings'
+import {
+  VOTE_LEDGER_STORAGE_KEY,
+  voteLedgerStore,
+} from '@/entrypoints/background/stores/vote-ledger'
 import { DEFAULT_RANK_THRESHOLD, DEFAULT_RANK_API } from '@/utils/constants'
+import {
+  AVATAR_BADGE_ATTRIBUTE,
+  HOST_THEME_ATTRIBUTE,
+  avatarBadgeLabel,
+  avatarBadgeStateForProfile,
+} from '@/utils/avatar-badge'
 import { isSha256, toSatoshiUnits } from '@/utils/functions'
 import {
   castFailureReason,
@@ -328,6 +338,20 @@ export default defineContentScript({
     settingsStore.autoHideIfDownvotedStorageItem.watch(async setting => {
       SETTINGS.autoHideIfDownvoted = setting.value === 'true'
     })
+    // The own-vote ledger is the avatar badge's reveal source (DEV-629,
+    // DEV-635): a vote appended anywhere re-derives every badge on screen.
+    storage.watch(VOTE_LEDGER_STORAGE_KEY, () => {
+      if (mode !== 'app') {
+        return
+      }
+      void processAvatarElements(
+        Array.from(
+          DOCUMENT_ROOT.querySelectorAll(SELECTOR.Article.avatarNamed),
+        ).filter(
+          avatar => avatar instanceof HTMLElement,
+        ) as HTMLElement[],
+      )
+    })
     /**
      *  Event Registrations
      */
@@ -400,6 +424,10 @@ export default defineContentScript({
       attributes: true,
       attributeFilter: ['style', 'class', 'data-theme'],
     })
+    // Land the initial rendered theme on the document element before the
+    // first processing pass, so host-page chrome styled from it (the badge
+    // halo) starts on X's own theme rather than waiting for a change.
+    refreshTheme()
     // Process every post already in the document BEFORE the observer attaches.
     // This is DEV-402's root cause fix: a server-rendered page carries its posts
     // at parse end, no mutation ever announces them, so an observer-only script
@@ -764,12 +792,18 @@ export default defineContentScript({
     /**
      * Re-read X's rendered theme and, when it changed, re-class every
      * strip shadow host. X applies its display setting to the page body's
-     * background color, so that color is the one signal to watch.
+     * background color, so that color is the one signal to watch. The
+     * theme also lands as `data-rank-theme` on the document element, the
+     * one hook the document-level host-effects stylesheet has to follow
+     * X's rendering with X (the avatar badge's dot halo).
      */
     function refreshTheme(): void {
       const next = xThemeFromBackgroundColor(
         getComputedStyle(document.body).backgroundColor,
       )
+      if (next !== document.documentElement.getAttribute(HOST_THEME_ATTRIBUTE)) {
+        document.documentElement.setAttribute(HOST_THEME_ATTRIBUTE, next)
+      }
       if (next === X_THEME) {
         return
       }
@@ -1438,12 +1472,21 @@ export default defineContentScript({
       dispose()
     }
     /**
-     * Parse the gathered avatar containers into per-profile groups, load each
-     * profile's reputation (cache first, API next), then set the badge state
-     * on every avatar in the group.
+     * Set the ledger-derived badge state on the gathered avatar containers
+     * (DEV-635). Avatars are grouped per profile, and each group reads one
+     * state off the own-vote ledger: neutral until the wallet's own paid
+     * vote on a post by that profile, revealed after (the reveal is per
+     * profile). No reputation fetch happens here; the ledger is the badge's
+     * only input, and a profile's sentiment stays off the host page. An
+     * avatar whose attribute, sentence, and size class already match is
+     * skipped, so observer passes stay cheap.
      * @param avatars
      */
     async function processAvatarElements(avatars: HTMLElement[]): Promise<void> {
+      if (avatars.length === 0) {
+        return
+      }
+      const ledger = await voteLedgerStore.getEntries()
       // Parse elements for unique profileIds and collect associated avatar elements
       const avatarsByProfile = new Map<string, HTMLElement[]>()
       for (const avatar of avatars) {
@@ -1451,13 +1494,12 @@ export default defineContentScript({
         if (!profileId) {
           continue
         }
-        // skip avatars whose badge state already matches the cached reputation
-        const cachedRatio = avatar.getAttribute('data-vote-ratio')
-        const profile = PROFILE_CACHE.get(profileId)
+        // skip avatars whose badge state already matches the ledger
+        const state = avatarBadgeStateForProfile(ledger, profileId)
         if (
-          cachedRatio !== null &&
-          profile &&
-          cachedRatio === ratioAttribute(profile.voteRatio)
+          avatar.getAttribute(AVATAR_BADGE_ATTRIBUTE) === state &&
+          avatar.getAttribute('aria-label') === avatarBadgeLabel(state) &&
+          avatar.className.includes('avatar-reputation')
         ) {
           continue
         }
@@ -1470,20 +1512,13 @@ export default defineContentScript({
       }
       // process all elements that were found
       for (const [profileId, group] of avatarsByProfile) {
-        let profile: CachedProfile
-        try {
-          // get cached profile data or fetch from API
-          profile =
-            PROFILE_CACHE.get(profileId) ?? (await updateCachedProfile(profileId))
-        } catch (e) {
-          console.warn('[rank] failed to load profile reputation', profileId, e)
-          continue
-        }
+        const state = avatarBadgeStateForProfile(ledger, profileId)
         for (const avatar of group) {
           try {
-            // set data-vote-ratio attribute on the avatar div element for CSS class;
-            // the ratio rounds down to the nearest 10% to pick the badge color
-            avatar.setAttribute('data-vote-ratio', ratioAttribute(profile.voteRatio))
+            // the attribute carries the state to the host-effects stylesheet;
+            // the sentence is the badge's accessible name (frame 31)
+            avatar.setAttribute(AVATAR_BADGE_ATTRIBUTE, state)
+            avatar.setAttribute('aria-label', avatarBadgeLabel(state))
             setProfileAvatarBadge(avatar)
           } catch (e) {
             // warn and skip
@@ -1491,16 +1526,6 @@ export default defineContentScript({
           }
         }
       }
-    }
-    /**
-     * The badge bucket for a vote ratio: `neutral`, or the ratio rounded down
-     * to the nearest ten percent, as the host-effects stylesheet expects.
-     * @param voteRatio
-     */
-    function ratioAttribute(voteRatio: number | 'neutral'): string {
-      return voteRatio === 'neutral'
-        ? 'neutral'
-        : String(Math.floor(voteRatio / 10) * 10)
     }
     /**
      * Set the badge on the provided avatar element according to its width

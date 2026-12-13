@@ -23,61 +23,41 @@
  */
 
 /**
- * The neutral sentiment value and the derived badge colour, declared on the avatar badges that
- * consume them. The `[data-vote-ratio]` mapping below overrides `--rank-sentiment-color` per
- * badge.
+ * The avatar badge (DEV-635, design reference frame 31): a neutral ring on
+ * every avatar until the user's own paid vote on a post by that profile
+ * lands in the ledger; the vote reveals the profile everywhere its avatar
+ * renders, as a colored ring plus a dot. The state travels on
+ * `data-rank-badge`, set by the content script from the own-vote ledger
+ * (`utils/avatar-badge.ts`); the reveal is per profile, and no sentiment
+ * ladder, ratio attribute, or count exists on the host page.
+ *
+ * Colors are the design model's rank roles, pinned at @lotusia/theme
+ * 0.13.0: the neutral ring is `--border-strong` (#6e7486, the same slate in
+ * both modes) and the reveal is `--rank-positive` (light #006f44, dark
+ * #83d5a6). The dot's halo carries the page background so the dot reads as
+ * sitting on the ring. Both follow X's own rendered theme, not the
+ * operating system's: the content script re-reads X's body background (the
+ * same signal the strip hosts use) and lands it as `data-rank-theme` on the
+ * document element, so light, dim, and lights out all get the pairing the
+ * model drew for that surface. The base tokens are the light pairing; the
+ * dark attribute overrides.
  */
 .avatar-reputation,
 .popup-avatar-reputation,
 .quote-tweet-avatar-reputation,
 .notification-avatar-reputation,
 .profile-avatar-reputation {
-  --rank-sentiment-neutral: rgb(184, 193, 219);
-  --rank-sentiment-color: var(--rank-sentiment-neutral);
+  --rank-badge-ring-neutral: #6e7486;
+  --rank-badge-revealed: #006f44;
+  --rank-badge-halo: #ffffff;
 }
-@media (prefers-color-scheme: dark) {
-  .avatar-reputation,
-  .popup-avatar-reputation,
-  .quote-tweet-avatar-reputation,
-  .notification-avatar-reputation,
-  .profile-avatar-reputation {
-    /** Colors taken from: https://tailwindcss.com/docs/colors */
-    /** Positive sentiment range from green to red */
-    --rank-sentiment-100: rgb(5 223 114);
-    --rank-sentiment-90: rgb(5 223 114);
-    --rank-sentiment-80: rgb(154 230 0);
-    --rank-sentiment-70: rgb(253 199 0);
-    --rank-sentiment-60: rgb(255 185 0);
-    --rank-sentiment-50: rgb(255 137 4);
-    /** Negative sentiment values (all red) */
-    --rank-sentiment-40: rgb(255 100 103);
-    --rank-sentiment-30: rgb(255 100 103);
-    --rank-sentiment-20: rgb(255 100 103);
-    --rank-sentiment-10: rgb(255 100 103);
-    --rank-sentiment-0: rgb(255 100 103);
-  }
-}
-@media (prefers-color-scheme: light) {
-  .avatar-reputation,
-  .popup-avatar-reputation,
-  .quote-tweet-avatar-reputation,
-  .notification-avatar-reputation,
-  .profile-avatar-reputation {
-    /** Colors taken from: https://tailwindcss.com/docs/colors */
-    /** Positive sentiment range from green to red */
-    --rank-sentiment-100: rgb(0 201 80);
-    --rank-sentiment-90: rgb(0 201 80);
-    --rank-sentiment-80: rgb(124 207 0);
-    --rank-sentiment-70: rgb(240 177 0);
-    --rank-sentiment-60: rgb(254 154 0);
-    --rank-sentiment-50: rgb(255 105 0);
-    /** Negative sentiment values (all red) */
-    --rank-sentiment-40: rgb(251 44 54);
-    --rank-sentiment-30: rgb(251 44 54);
-    --rank-sentiment-20: rgb(251 44 54);
-    --rank-sentiment-10: rgb(251 44 54);
-    --rank-sentiment-0: rgb(251 44 54);
-  }
+[data-rank-theme='dark'] .avatar-reputation,
+[data-rank-theme='dark'] .popup-avatar-reputation,
+[data-rank-theme='dark'] .quote-tweet-avatar-reputation,
+[data-rank-theme='dark'] .notification-avatar-reputation,
+[data-rank-theme='dark'] .profile-avatar-reputation {
+  --rank-badge-revealed: #83d5a6;
+  --rank-badge-halo: #000000;
 }
 
 /** Blurred post palette, declared on the rule that consumes it. The blurred element is the
@@ -140,115 +120,100 @@ article.blurred {
   }
 }
 
-/** Post avatars */
-.avatar-reputation::after {
-  left: 1%;
-  top: 1%;
-  height: 24%;
-  width: 24%;
-  outline: 0.15rem solid;
+/**
+ * The ring: a circular pseudo hugging the avatar bounds, painted 3px outside
+ * it by the outline offset, on every badge-sized avatar (frame 31). The
+ * badge class carries the geometry, the attribute carries the state, and
+ * both states style the ring: neutral until the ledger names the profile,
+ * the model's positive role after. No attribute, no badge, so an avatar X
+ * re-renders between passes stays bare rather than half-badged.
+ */
+.avatar-reputation[data-rank-badge='neutral']::before,
+.popup-avatar-reputation[data-rank-badge='neutral']::before,
+.quote-tweet-avatar-reputation[data-rank-badge='neutral']::before,
+.notification-avatar-reputation[data-rank-badge='neutral']::before,
+.profile-avatar-reputation[data-rank-badge='neutral']::before {
+  border-radius: 50%;
+  content: '';
+  inset: 0;
+  outline: 2px solid var(--rank-badge-ring-neutral);
+  outline-offset: 3px;
+  pointer-events: none;
+  position: absolute;
 }
-/** Popup avatars */
-.popup-avatar-reputation::after {
-  left: 0.5%;
-  top: 0.5%;
-  height: 20%;
-  width: 20%;
-  outline: 0.15rem solid;
-}
-/** Quote tweet avatars */
-.quote-tweet-avatar-reputation::after {
-  left: 0%;
-  top: 0%;
-  height: 33%;
-  width: 33%;
-  outline: 0.15rem solid;
-}
-/** Notification avatars */
-.notification-avatar-reputation::after {
-  left: 0%;
-  top: 0%;
-  height: 28%;
-  width: 28%;
-  outline: 0.15rem solid;
-}
-/** Profile avatars */
-.profile-avatar-reputation::after {
-  left: 8%;
-  top: 8%;
-  height: 15%;
-  width: 15%;
-  outline: 0.15rem solid;
+.avatar-reputation[data-rank-badge='revealed']::before,
+.popup-avatar-reputation[data-rank-badge='revealed']::before,
+.quote-tweet-avatar-reputation[data-rank-badge='revealed']::before,
+.notification-avatar-reputation[data-rank-badge='revealed']::before,
+.profile-avatar-reputation[data-rank-badge='revealed']::before {
+  border-radius: 50%;
+  content: '';
+  inset: 0;
+  outline: 2px solid var(--rank-badge-revealed);
+  outline-offset: 3px;
+  pointer-events: none;
+  position: absolute;
 }
 
-/** Avatar reputation badge colors */
-.avatar-reputation,
-.popup-avatar-reputation,
-.quote-tweet-avatar-reputation,
-.notification-avatar-reputation,
-.profile-avatar-reputation {
-  &[data-vote-ratio='100'] {
-    --rank-sentiment-color: var(--rank-sentiment-100);
-  }
-  &[data-vote-ratio='90'] {
-    --rank-sentiment-color: var(--rank-sentiment-90);
-  }
-  &[data-vote-ratio='80'] {
-    --rank-sentiment-color: var(--rank-sentiment-80);
-  }
-  &[data-vote-ratio='70'] {
-    --rank-sentiment-color: var(--rank-sentiment-70);
-  }
-  &[data-vote-ratio='60'] {
-    --rank-sentiment-color: var(--rank-sentiment-60);
-  }
-  &[data-vote-ratio='50'] {
-    --rank-sentiment-color: var(--rank-sentiment-50);
-  }
-  &[data-vote-ratio='40'] {
-    --rank-sentiment-color: var(--rank-sentiment-40);
-  }
-  &[data-vote-ratio='30'] {
-    --rank-sentiment-color: var(--rank-sentiment-30);
-  }
-  &[data-vote-ratio='20'] {
-    --rank-sentiment-color: var(--rank-sentiment-20);
-  }
-  &[data-vote-ratio='10'] {
-    --rank-sentiment-color: var(--rank-sentiment-10);
-  }
-  &[data-vote-ratio='0'] {
-    --rank-sentiment-color: var(--rank-sentiment-0);
-  }
-}
-/** Avatar reputation badge */
+/**
+ * The dot: only on a revealed profile (frame 31), top right, halved from
+ * the ring by the page-background halo. Sized per surface, reusing the
+ * geometry the previous badge tuned: roughly a 12px dot on the larger
+ * surfaces, scaled down where the avatar itself is small.
+ */
 .avatar-reputation::after,
 .popup-avatar-reputation::after,
 .quote-tweet-avatar-reputation::after,
 .notification-avatar-reputation::after,
 .profile-avatar-reputation::after {
+  display: none;
+}
+.avatar-reputation[data-rank-badge='revealed']::after,
+.popup-avatar-reputation[data-rank-badge='revealed']::after,
+.quote-tweet-avatar-reputation[data-rank-badge='revealed']::after,
+.notification-avatar-reputation[data-rank-badge='revealed']::after,
+.profile-avatar-reputation[data-rank-badge='revealed']::after {
+  background: var(--rank-badge-revealed);
+  border: 2px solid var(--rank-badge-halo);
   border-radius: 50%;
+  box-sizing: border-box;
   content: '';
+  display: block;
   position: absolute;
-  background: var(--rank-sentiment-color);
+  pointer-events: none;
 }
-/** Dark mode avatar reputation badge */
-@media (prefers-color-scheme: dark) {
-  .avatar-reputation::after,
-  .popup-avatar-reputation::after,
-  .quote-tweet-avatar-reputation::after,
-  .notification-avatar-reputation::after,
-  .profile-avatar-reputation::after {
-    outline-color: black;
-  }
+/** Post avatars (about 40px) */
+.avatar-reputation[data-rank-badge='revealed']::after {
+  right: -7.5%;
+  top: -7.5%;
+  height: 30%;
+  width: 30%;
 }
-/** Light mode avatar reputation badge */
-@media (prefers-color-scheme: light) {
-  .avatar-reputation::after,
-  .popup-avatar-reputation::after,
-  .quote-tweet-avatar-reputation::after,
-  .notification-avatar-reputation::after,
-  .profile-avatar-reputation::after {
-    outline-color: white;
-  }
+/** Popup avatars (about 64px) */
+.popup-avatar-reputation[data-rank-badge='revealed']::after {
+  right: 0.5%;
+  top: 0.5%;
+  height: 20%;
+  width: 20%;
+}
+/** Quote tweet avatars (about 24px) */
+.quote-tweet-avatar-reputation[data-rank-badge='revealed']::after {
+  right: 0%;
+  top: 0%;
+  height: 33%;
+  width: 33%;
+}
+/** Notification avatars (about 32px) */
+.notification-avatar-reputation[data-rank-badge='revealed']::after {
+  right: 0%;
+  top: 0%;
+  height: 28%;
+  width: 28%;
+}
+/** Profile avatars (larger) */
+.profile-avatar-reputation[data-rank-badge='revealed']::after {
+  right: 2%;
+  top: 2%;
+  height: 15%;
+  width: 15%;
 }

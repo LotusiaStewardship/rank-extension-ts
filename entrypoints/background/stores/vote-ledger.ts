@@ -4,12 +4,16 @@
  * The user's own votes, and nothing else: one entry per successful vote
  * cast through the wallet, appended only after the cast returns a txid.
  * Vote-to-Reveal gates the whole extension, so every entry here is a vote
- * the wallet signed. The side panel reads this ledger; no other surface
- * consumes it.
+ * the wallet signed. The side panel reads this ledger to list the votes, and
+ * the host avatar badge reads it to derive a profile's reveal.
  *
  * Dedupe is by txid: the blockchain is the authority, so a txid already
  * in the ledger means the vote is already recorded, and a repeated append
  * for the same txid is a no-op rather than a second entry.
+ *
+ * Readers: the side panel lists the votes, and the host avatar badge derives
+ * a profile's reveal from them. Both read through this store (or the storage
+ * key below); nothing writes here but the background's cast handler.
  */
 import type { ScriptChunkSentimentUTF8 } from 'xpi-ts/lib/lokad'
 
@@ -39,10 +43,17 @@ export type VoteLedgerEntry = {
 const { defineItem } = storage
 
 /**
+ * The ledger's storage key. Exported so a context that only watches the
+ * ledger (the content script's badge refresh) can key its listener without
+ * duplicating the literal.
+ */
+export const VOTE_LEDGER_STORAGE_KEY = 'local:votes:ledger'
+
+/**
  * Everything in one array: the ledger is small (the user's own votes) and
  * always read whole by the panel. Newest votes go to the end.
  */
-const ledgerStorageItem = defineItem<VoteLedgerEntry[]>('local:votes:ledger', {
+const ledgerStorageItem = defineItem<VoteLedgerEntry[]>(VOTE_LEDGER_STORAGE_KEY, {
   init: () => [] as VoteLedgerEntry[],
 })
 
