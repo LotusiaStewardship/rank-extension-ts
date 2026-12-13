@@ -185,7 +185,8 @@ function directionWord(direction: VoteDirection): string {
           >
         </template>
         <template v-else-if="state.kind === 'guest'">
-          <span>Only a wallet can reveal sentiment.</span>
+          <span>Sentiment hidden until you vote</span>
+          <span class="sr-only">Only a wallet can reveal sentiment.</span>
         </template>
         <template v-else>
           <span>Sentiment hidden until you vote</span>

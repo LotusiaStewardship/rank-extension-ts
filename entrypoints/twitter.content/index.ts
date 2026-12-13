@@ -45,6 +45,7 @@ import {
 } from '@/utils/avatar-badge'
 import { isSha256, toSatoshiUnits } from '@/utils/functions'
 import {
+  applyThemeClassesToHost,
   castFailureReason,
   countsFromRanking,
   excerptFromText,
@@ -280,13 +281,17 @@ export default defineContentScript({
      * in place.
      */
     const ACTIVE_STRIPS = new Map<HTMLElement, StripIslandState>()
-    /** Shadow hosts carrying a rank strip, for the X theme class */
-    const STRIP_HOSTS = new Set<HTMLElement>()
+    /**
+     * Shadow hosts whose island tokens pair to X's rendered theme: the
+     * rank strips and the blurred-post overlays. The hidden-post card
+     * stays off this set; its pairing is DEV-662's scope.
+     */
+    const THEMED_HOSTS = new Set<HTMLElement>()
     /**
      * X's rendered theme, applied as the token contract's class on every
-     * strip shadow host. Read from what X renders (the page body's
-     * background color), never from `prefers-color-scheme`, so the strip
-     * matches X's own light, dim, and lights out settings.
+     * island shadow host. Read from what X renders (the page body's
+     * background color), never from `prefers-color-scheme`, so the islands
+     * match X's own light, dim, and lights out settings.
      */
     let X_THEME: 'light' | 'dark' = xThemeFromBackgroundColor(
       getComputedStyle(document.body).backgroundColor,
@@ -780,7 +785,7 @@ export default defineContentScript({
             // the band is a full-width block below the row, not a flex item in it
             shadowHost.style.display = 'block'
             shadowHost.style.width = '100%'
-            STRIP_HOSTS.add(shadowHost)
+            THEMED_HOSTS.add(shadowHost)
             applyThemeToHost(shadowHost)
             const app = createApp(RankStrip, island)
             app.mount(uiContainer)
@@ -842,24 +847,25 @@ export default defineContentScript({
       }
     }
     /**
-     * Apply X's rendered theme to one strip shadow host: the token
+     * Apply X's rendered theme to one island shadow host: the token
      * contract's dark palette arrives on `:host(.dark)`, and the `.light`
      * class holds the light palette against the operating system's
-     * `prefers-color-scheme`. Both classes together keep the strip on X's
-     * own rendering, whatever the OS says.
-     * @param host The strip's shadow host element
+     * `prefers-color-scheme`. Both classes together keep the island on X's
+     * own rendering, whatever the OS says. The class pair itself is the
+     * shared `applyThemeClassesToHost`.
+     * @param host The island's shadow host element
      */
     function applyThemeToHost(host: HTMLElement): void {
-      host.classList.toggle('dark', X_THEME === 'dark')
-      host.classList.toggle('light', X_THEME === 'light')
+      applyThemeClassesToHost(host, X_THEME)
     }
     /**
      * Re-read X's rendered theme and, when it changed, re-class every
-     * strip shadow host. X applies its display setting to the page body's
-     * background color, so that color is the one signal to watch. The
-     * theme also lands as `data-rank-theme` on the document element, the
-     * one hook the document-level host-effects stylesheet has to follow
-     * X's rendering with X (the avatar badge's dot halo).
+     * island shadow host, the strips and the blur overlays together. X
+     * applies its display setting to the page body's background color, so
+     * that color is the one signal to watch. The theme also lands as
+     * `data-rank-theme` on the document element, the one hook the
+     * document-level host-effects stylesheet has to follow X's rendering
+     * with X (the avatar badge's dot halo).
      */
     function refreshTheme(): void {
       const next = xThemeFromBackgroundColor(
@@ -872,7 +878,7 @@ export default defineContentScript({
         return
       }
       X_THEME = next
-      for (const host of STRIP_HOSTS) {
+      for (const host of THEMED_HOSTS) {
         applyThemeToHost(host)
       }
     }
@@ -1644,6 +1650,13 @@ export default defineContentScript({
             shadowHost.style.pointerEvents = 'none'
           }
           shadowHost.setAttribute('data-rank-overlay-post-id', postId)
+          // The overlay's tokens pair to X's rendered theme on the same
+          // class pair the strip hosts carry, so the cover resolves its
+          // wash, hairline, and text from X's theme, never the OS scheme
+          // (DEV-653). The set membership rides the island cleanup below,
+          // so a removed post leaves the watcher loop.
+          THEMED_HOSTS.add(shadowHost)
+          applyThemeToHost(shadowHost)
           const app = createApp(BlurredPostOverlay, {
             postId,
             onReveal: () => {
@@ -1692,7 +1705,7 @@ export default defineContentScript({
         }
         disposed = true
         ACTIVE_STRIPS.delete(ui.shadowHost)
-        STRIP_HOSTS.delete(ui.shadowHost)
+        THEMED_HOSTS.delete(ui.shadowHost)
         ui.remove()
       })
     }

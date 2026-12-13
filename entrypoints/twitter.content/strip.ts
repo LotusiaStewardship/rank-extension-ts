@@ -304,6 +304,24 @@ export function xThemeFromBackgroundColor(
 }
 
 /**
+ * Land one island shadow host's theme classes for the given X theme: the
+ * token contract's dark palette arrives on `:host(.dark)`, and the `.light`
+ * class holds the light palette against the operating system's
+ * `prefers-color-scheme` (ADR-009's three contexts). Both classes together
+ * keep every island, strip and blur overlay alike, on X's own rendering,
+ * whatever the OS says.
+ * @param host The island's shadow host element
+ * @param theme The X theme the host must pair to
+ */
+export function applyThemeClassesToHost(
+  host: HTMLElement,
+  theme: 'light' | 'dark',
+): void {
+  host.classList.toggle('dark', theme === 'dark')
+  host.classList.toggle('light', theme === 'light')
+}
+
+/**
  * Parse an `rgb()` or `rgba()` computed color into its channels, or null
  * when the string carries none (computed colors are rgb/rgba on every
  * engine this content script runs in).

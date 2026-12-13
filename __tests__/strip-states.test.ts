@@ -13,13 +13,20 @@
  * shape the whole widget: only a first vote is blind, and a re-cast or a
  * failure preserves a prior reveal. The reveal's vote source itself is
  * pinned too (DEV-659): the own-vote ledger first, the persisted post
- * metadata as the fallback.
+ * metadata as the fallback. The island theme contract is here as well
+ * (DEV-653): the host class pair the strips and the blur overlays share,
+ * and the content script's wiring that lands the pair on both, read from
+ * the source because the entrypoint cannot be imported in a test.
  *
  * Reference: entrypoints/twitter.content/strip.ts
  */
 
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
 import {
+  applyThemeClassesToHost,
   castFailureReason,
   controlLabelFromStrip,
   controlStateFromStrip,
@@ -337,6 +344,80 @@ describe('xThemeFromBackgroundColor (X rendered theme, not the OS)', () => {
     expect(xThemeFromBackgroundColor('')).toBe('light')
     expect(xThemeFromBackgroundColor(null)).toBe('light')
     expect(xThemeFromBackgroundColor(undefined)).toBe('light')
+  })
+})
+
+describe('applyThemeClassesToHost (the island host class pair)', () => {
+  function host(): HTMLElement {
+    return document.createElement('lotusia-rank-strip')
+  }
+
+  it('lands dark alone for X dark', () => {
+    const el = host()
+    applyThemeClassesToHost(el, 'dark')
+    expect(el.classList.contains('dark')).toBe(true)
+    expect(el.classList.contains('light')).toBe(false)
+  })
+
+  it('lands light alone for X light, holding the palette against the OS', () => {
+    const el = host()
+    applyThemeClassesToHost(el, 'light')
+    expect(el.classList.contains('light')).toBe(true)
+    expect(el.classList.contains('dark')).toBe(false)
+  })
+
+  it('re-classes in place when X flips its display setting', () => {
+    const el = host()
+    applyThemeClassesToHost(el, 'light')
+    applyThemeClassesToHost(el, 'dark')
+    expect(el.classList.contains('dark')).toBe(true)
+    expect(el.classList.contains('light')).toBe(false)
+    applyThemeClassesToHost(el, 'light')
+    expect(el.classList.contains('light')).toBe(true)
+    expect(el.classList.contains('dark')).toBe(false)
+  })
+})
+
+describe('the island theme wiring (the overlay pairs to X, DEV-653)', () => {
+  // The content entrypoint cannot be imported in a test: defining the
+  // content script runs its storage reads and attach pass at module load.
+  // Like the font contract tests, the wiring is pinned from the source.
+  const INDEX_SOURCE = readFileSync(
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '..',
+      'entrypoints',
+      'twitter.content',
+      'index.ts',
+    ),
+    'utf8',
+  )
+
+  it('mounts the blur overlay host on the shared theme set with the strip hosts', () => {
+    const overlayMount = INDEX_SOURCE.slice(
+      INDEX_SOURCE.indexOf('function mountOverlay'),
+      INDEX_SOURCE.indexOf('function revealPost'),
+    )
+    expect(overlayMount).toContain('THEMED_HOSTS.add(shadowHost)')
+    expect(overlayMount).toContain('applyThemeToHost(shadowHost)')
+    expect(overlayMount).not.toContain('STRIP_HOSTS')
+  })
+
+  it('re-classes every themed host, strips and overlays together, on refreshTheme', () => {
+    const refresh = INDEX_SOURCE.slice(
+      INDEX_SOURCE.indexOf('function refreshTheme'),
+      INDEX_SOURCE.indexOf('async function castVote'),
+    )
+    expect(refresh).toContain('for (const host of THEMED_HOSTS)')
+    expect(refresh).not.toContain('STRIP_HOSTS')
+  })
+
+  it('releases overlay hosts from the theme set when their island is disposed', () => {
+    const cleanup = INDEX_SOURCE.slice(
+      INDEX_SOURCE.indexOf('function registerIslandCleanup'),
+      INDEX_SOURCE.indexOf('function disposeIsland'),
+    )
+    expect(cleanup).toContain('THEMED_HOSTS.delete(ui.shadowHost)')
   })
 })
 
