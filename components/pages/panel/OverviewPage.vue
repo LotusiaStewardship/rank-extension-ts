@@ -12,7 +12,8 @@
  *
  * No trending, no public ranks, no leaderboards: the ledger is the user's
  * own votes, and the aggregate appears only because the user's own vote
- * created the row.
+ * created the row. Each row's excerpt and handle link to the voted post
+ * on X in a new tab, addressed by the post id.
  */
 import { computed, inject, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Ref } from 'vue'
@@ -112,6 +113,8 @@ const rows = computed(() =>
       entry,
       verb: entry.direction === 'positive' ? 'Endorse' : 'Flag',
       isEndorse: entry.direction === 'positive',
+      /** The voted post's page on X, addressed by id so no handle is needed */
+      postUrl: `https://x.com/i/web/status/${entry.postId}`,
       amount: formatXPI(entry.amountSats),
       date: formatDateShort(entry.timestamp),
       /** Undefined while the aggregate never loaded; zero counts render their own line */
@@ -403,9 +406,19 @@ watch(
             <span data-numeric class="text-xs text-content">{{ row.amount }} XPI</span>
             <span data-numeric class="ml-auto text-xs text-content-subtle">{{ row.date }}</span>
           </div>
+          <!-- The excerpt and handle are the row's link to the post on X:
+               quiet at rest, underlined on hover and keyboard focus -->
           <p class="text-sm leading-snug text-content">
-            {{ row.entry.targetExcerpt }}
-            <span class="text-content-muted">@{{ row.entry.profileId }}</span>
+            <a
+              class="underline-offset-2 hover:underline focus-visible:underline"
+              :href="row.postUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="ledger-row-link"
+            >
+              {{ row.entry.targetExcerpt }}
+              <span class="text-content-muted">@{{ row.entry.profileId }}</span>
+            </a>
           </p>
           <div class="flex items-center gap-1.5 text-xs">
             <span

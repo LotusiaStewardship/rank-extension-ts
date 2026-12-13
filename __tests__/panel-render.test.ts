@@ -6,7 +6,10 @@
  * state's expression renders: the region panel for loading, empty, error,
  * and offline, offline beside the notice frame 21 draws; the cached rows
  * under the last-sync note for stale; and the ready rows with the revealed
- * aggregate on each row the user's own vote created. The unregistered and
+ * aggregate on each row the user's own vote created. The ledger row link
+ * gate pins each row's link to the voted post on X: the id-based href, the
+ * new-tab target and rel, the content-derived accessible name, and no
+ * nested interactive content. The unregistered and
  * low-balance notices belong to the shell, so the band gate mounts the
  * panel itself and proves each notice stands in the band above the nav on
  * the shell's own reads, clears when its condition clears, and stays quiet
@@ -445,6 +448,66 @@ describe('OverviewPage renders ready', () => {
     expect(urls.some(url => url.includes('/twitter/wren/post-1'))).toBe(true)
     expect(urls.some(url => url.includes('/twitter/wren/post-2'))).toBe(true)
     expect(el.textContent).not.toContain('\u2014')
+  })
+})
+
+describe('OverviewPage ledger rows link to the post on X', () => {
+  it('renders each row link with the id-based post href, the new-tab target and rel, and a content-derived accessible name', async () => {
+    stubFetch([fetchOk({ votesPositive: 24, votesNegative: 3 })])
+    const el = await mountPage(
+      OverviewPage,
+      shellProvides([
+        entry({ postId: '1001', profileId: 'wren', direction: 'positive' }),
+        entry({
+          postId: '2002',
+          profileId: 'birch',
+          direction: 'negative',
+          txid: 'bb'.repeat(32),
+        }),
+      ]),
+    )
+    await vi.waitFor(() => {
+      expect(el.querySelectorAll('[data-testid="ledger-row"]')).toHaveLength(2)
+    })
+    const links = Array.from(
+      el.querySelectorAll<HTMLAnchorElement>('[data-testid="ledger-row-link"]'),
+    )
+    expect(links).toHaveLength(2)
+    // The ledger renders newest first, so the second entry's link stands first
+    expect(links.map(link => link.href)).toEqual([
+      'https://x.com/i/web/status/2002',
+      'https://x.com/i/web/status/1001',
+    ])
+    for (const link of links) {
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+      // The content-derived accessible name identifies the post
+      expect(link.textContent!.replace(/\s+/g, ' ').trim()).toMatch(
+        /^.+ @\w+$/,
+      )
+    }
+    // The first link is the newest row, the second entry cast
+    expect(links[0]!.textContent!.replace(/\s+/g, ' ').trim()).toBe(
+      'The news bulletin goes to every new wallet. @birch',
+    )
+  })
+
+  it('keeps the link quiet and non-nested: no interactive descendant and no other anchors in the ledger', async () => {
+    stubFetch([fetchOk({ votesPositive: 24, votesNegative: 3 })])
+    const el = await mountPage(OverviewPage, shellProvides([entry()]))
+    await vi.waitFor(() => {
+      expect(el.querySelectorAll('[data-testid="ledger-row"]')).toHaveLength(1)
+    })
+    const ledger = el.querySelector('ul')!
+    const links = Array.from(
+      ledger.querySelectorAll<HTMLAnchorElement>('a'),
+    )
+    // The ledger links only the user's own rows, one link each
+    expect(links).toHaveLength(1)
+    expect(links[0]!.hasAttribute('data-testid')).toBe(true)
+    // The row keeps its content: the link carries the excerpt and handle only
+    expect(links[0]!.querySelectorAll('a, button, input, select, textarea'))
+      .toHaveLength(0)
   })
 })
 
