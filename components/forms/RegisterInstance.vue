@@ -5,8 +5,10 @@
  * The backend registration path and the onboarding fund exist; the v1
  * form was dead code, never mounted. Opting in signs the mined instance
  * id with the wallet signing key and sends it to the background, which
- * persists the opt-in and posts the registration request. Only the
- * signature leaves the extension, never key material (ADR-0003).
+ * persists the opt-in and posts the registration request. Nothing leaves
+ * the extension: the WIF reaches the popup over the extension's own
+ * channel, the signature is built here, and key material is never
+ * persisted in the popup or sent off-device.
  */
 import { LCard } from '@lotusia/ui'
 import { instanceStore } from '@/entrypoints/background/stores/instance'

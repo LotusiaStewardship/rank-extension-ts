@@ -148,9 +148,13 @@ export function envelopeChannel(type: ProtocolMessageType): ProtocolChannel {
 export const DASHBOARD_ORIGIN = 'https://web.lotusia.org'
 
 /**
- * DEV-ONLY: the local dashboard dev server origin, allowed so the live
- * handshake test can run against localhost. Not cleared for a published
- * build; remove this origin and its manifest match before release.
+ * DEV-ONLY: the local dashboard dev server origin, still trusted by this
+ * pure gate so the dashboard dev flow can keep referencing it. The
+ * release manifest does NOT carry it: localhost is absent from
+ * externally_connectable and from the dashboard content script matches,
+ * so no delivery path in a release build reaches the gate from
+ * localhost. A dev handshake against localhost needs a temporary local
+ * revert of those manifest entries.
  */
 export const DASHBOARD_DEV_ORIGIN = 'http://localhost:3000'
 

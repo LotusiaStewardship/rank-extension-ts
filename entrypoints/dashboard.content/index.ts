@@ -1,10 +1,10 @@
 /**
  * Discovery responder for the dashboard-extension protocol (ADR-0011).
  *
- * Content script on the dashboard origin (the production origin plus the
- * dev-only local origin in the matches below). It answers window
- * postMessage discovery probes and nothing else: a valid hello envelope
- * from the page's own origin gets a hello-ack back, presence only.
+ * Content script on the production dashboard origin only (the matches
+ * below). It answers window postMessage discovery probes and nothing
+ * else: a valid hello envelope from the page's own origin gets a
+ * hello-ack back, presence only.
  *
  * The structural rule is absolute here (ADR-0011): postMessage proves
  * presence and can never produce connected, because any code running in
@@ -19,7 +19,6 @@
 
 import {
   ADVERTISED_CAPABILITIES,
-  DASHBOARD_DEV_ORIGIN,
   DASHBOARD_ORIGIN,
   handleDiscoveryEvent,
   type ProtocolIdentity,
@@ -47,7 +46,7 @@ function manifestVersion(): string {
 }
 
 export default defineContentScript({
-  matches: [`${DASHBOARD_ORIGIN}/*`, `${DASHBOARD_DEV_ORIGIN}/*`],
+  matches: [`${DASHBOARD_ORIGIN}/*`],
   // Discovery probes can arrive during the dashboard's first paint; the
   // responder is passive and cheap, so register as early as possible.
   runAt: 'document_start',

@@ -120,7 +120,10 @@ class InstanceStore {
         this.wxtStorageItems.authorizationHeader as WxtStorageItemString
       ).setValue(authorizationHeader)
     } catch (e) {
-      console.error(`setAuthorizationHeader: ${authorizationHeader}:`, e)
+      // The value is a signed credential; never print it, only its shape.
+      console.error(
+        `setAuthorizationHeader: failed to store the header (${String(e)})`,
+      )
     }
   }
   /**
