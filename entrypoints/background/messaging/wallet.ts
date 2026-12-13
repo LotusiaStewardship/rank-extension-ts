@@ -20,11 +20,11 @@ interface WalletMessaging {
   'content-script:getScriptPayload': () => Promise<string>
   'content-script:submitRankVote': ({
     ranks,
-    voteAmountXPI,
+    voteAmountSats,
     excerpt,
   }: {
     ranks: TransactionOutputRANK[]
-    voteAmountXPI: string
+    voteAmountSats: string
     /** The first words of the voted post, for the own-vote ledger; the sender sets it when it has the post text. */
     excerpt?: string
   }) => Promise<string>

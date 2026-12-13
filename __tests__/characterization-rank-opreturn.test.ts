@@ -170,7 +170,7 @@ describe('craftRankTx transaction shape', () => {
     const craftRankTx = helper<
       (
         ranks: Array<Record<string, unknown>>,
-        voteAmountXPI: string,
+        voteAmountSats: string,
       ) => Promise<
         [
           import('xpi-ts/lib/bitcore').Transaction,
@@ -213,7 +213,7 @@ describe('craftRankTx transaction shape', () => {
     const craftRankTx = helper<
       (
         ranks: Array<Record<string, unknown>>,
-        voteAmountXPI: string,
+        voteAmountSats: string,
       ) => Promise<
         [
           import('xpi-ts/lib/bitcore').Transaction,
@@ -246,7 +246,7 @@ describe('craftRankTx transaction shape', () => {
     const craftRankTx = helper<
       (
         ranks: Array<Record<string, unknown>>,
-        voteAmountXPI: string,
+        voteAmountSats: string,
       ) => Promise<
         [
           import('xpi-ts/lib/bitcore').Transaction,
@@ -271,7 +271,7 @@ describe('craftRankTx transaction shape', () => {
     const craftRankTx = helper<
       (
         ranks: Array<Record<string, unknown>>,
-        voteAmountXPI: string,
+        voteAmountSats: string,
       ) => Promise<
         [
           import('xpi-ts/lib/bitcore').Transaction,
@@ -294,7 +294,7 @@ describe('craftRankTx transaction shape', () => {
     const craftRankTx = helper<
       (
         ranks: Array<Record<string, unknown>>,
-        voteAmountXPI: string,
+        voteAmountSats: string,
       ) => Promise<
         [
           import('xpi-ts/lib/bitcore').Transaction,
@@ -324,7 +324,7 @@ describe('craftRankTx gate interaction', () => {
     const craftRankTx = helper<
       (
         ranks: Array<Record<string, unknown>>,
-        voteAmountXPI: string,
+        voteAmountSats: string,
       ) => Promise<
         [
           import('xpi-ts/lib/bitcore').Transaction,
@@ -349,7 +349,7 @@ describe('craftRankTx gate interaction', () => {
     const craftRankTx = helper<
       (
         ranks: Array<Record<string, unknown>>,
-        voteAmountXPI: string,
+        voteAmountSats: string,
       ) => Promise<
         [
           import('xpi-ts/lib/bitcore').Transaction,

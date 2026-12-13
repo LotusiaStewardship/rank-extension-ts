@@ -177,7 +177,7 @@ export default defineBackground({
               postId: postId ?? '',
               profileId,
               direction: sentiment,
-              amountSats: Number(data.voteAmountXPI),
+              amountSats: Number(data.voteAmountSats),
               targetExcerpt: data.excerpt ?? '',
               timestamp: new Date().toISOString(),
               txid,

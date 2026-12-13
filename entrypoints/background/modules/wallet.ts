@@ -101,7 +101,7 @@ type RankOutput = {
 }
 type RankTransactionParams = {
   ranks: RankOutput[]
-  voteAmountXPI: string
+  voteAmountSats: string
 }
 /** Object describing a UTXO in the wallet's UTXO cache */
 type Utxo = {
@@ -577,9 +577,9 @@ class WalletManager {
   handlePopupSubmitRankVote: EventProcessor = async (
     data: EventData,
   ): Promise<string> => {
-    const { ranks, voteAmountXPI } = data as RankTransactionParams
+    const { ranks, voteAmountSats } = data as RankTransactionParams
     // craft and send RANK tx
-    const [tx, spentInputs] = await this.craftRankTx(ranks, voteAmountXPI)
+    const [tx, spentInputs] = await this.craftRankTx(ranks, voteAmountSats)
     // send tx
     const txid = await this.broadcastTx(tx.toBuffer())
     // remove the spent inputs from the wallet's UTXO cache
@@ -948,7 +948,7 @@ class WalletManager {
    */
   private craftRankTx = async (
     ranks: RankOutput[],
-    voteAmountXPI: string,
+    voteAmountSats: string,
   ): Promise<[Transaction, OutPoint[]]> => {
     const tx = new Transaction()
     // track the inputs used in the tx
@@ -987,7 +987,7 @@ class WalletManager {
     const paidRankOutput = ranks.shift()!
     tx.addOutput(
       this.craftRankOutput({
-        satoshis: Number(voteAmountXPI),
+        satoshis: Number(voteAmountSats),
         ...paidRankOutput,
       }),
     )

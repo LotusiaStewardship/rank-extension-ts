@@ -882,7 +882,7 @@ export default defineContentScript({
           'content-script:submitRankVote',
           {
             ranks,
-            voteAmountXPI: SETTINGS.voteAmount,
+            voteAmountSats: SETTINGS.voteAmount,
             excerpt: island.excerpt,
           },
         )

@@ -34,7 +34,7 @@ export type WalletEventData =
         profileId: string
         postId?: string
       }>
-      voteAmountXPI: string
+      voteAmountSats: string
     }
   | undefined
 
