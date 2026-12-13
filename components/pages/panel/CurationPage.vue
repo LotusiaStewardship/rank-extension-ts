@@ -267,16 +267,24 @@ async function togglePositiveVote(): Promise<void> {
 <template>
   <div class="flex flex-col gap-[var(--density-section-gap)]">
     <header>
-      <h1 class="text-lg font-semibold text-content">Curation</h1>
+      <h1
+        class="font-serif text-[26px] font-medium leading-[1.1] tracking-[-0.015em] text-content"
+      >
+        Curation
+      </h1>
       <p class="text-sm text-content-muted">
         The rules that decide what this browser blurs.
       </p>
     </header>
 
     <template v-if="loaded">
-      <section class="rounded-xl border border-border bg-surface p-3">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-xs font-semibold text-content">Vote amount</h2>
+      <section class="border-t border-border-strong pt-2">
+        <div class="flex items-baseline justify-between gap-2">
+          <h2
+            class="m-0 font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+          >
+            Vote amount
+          </h2>
           <LBadge v-if="savedVoteAmount" tone="success" size="sm" aria-live="polite">
             Saved
           </LBadge>
@@ -287,9 +295,9 @@ async function togglePositiveVote(): Promise<void> {
             :key="preset"
             type="button"
             :aria-pressed="pressedPreset === preset"
-            class="rounded-lg border px-3 py-1 text-xs font-medium transition-colors"
+            class="h-8 rounded-md border font-mono text-[13px] text-content transition-colors"
             :class="pressedPreset === preset
-              ? 'border-primary bg-primary text-on-primary'
+              ? 'border-content bg-content text-surface'
               : 'border-border-strong bg-surface-raised text-content hover:bg-surface-sunken'"
             @click="applyPreset(preset)"
           >
@@ -298,13 +306,13 @@ async function togglePositiveVote(): Promise<void> {
         </div>
         <label class="mt-2 block">
           <span class="mb-1 block text-xs text-content-muted">Custom amount</span>
-          <span class="flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5">
+          <span class="flex h-8 items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2">
             <input
               v-model="voteAmount"
               type="text"
               inputmode="decimal"
               data-numeric
-              class="min-w-0 flex-1 border-0 bg-transparent text-sm text-content outline-none"
+              class="min-w-0 flex-1 border-0 bg-transparent font-mono text-[13px] text-content outline-none"
               @blur="saveVoteAmount"
             />
             <span class="text-xs text-content-muted">XPI</span>
@@ -318,9 +326,13 @@ async function togglePositiveVote(): Promise<void> {
         </p>
       </section>
 
-      <section class="rounded-xl border border-border bg-surface p-3">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-xs font-semibold text-content">Curation</h2>
+      <section class="border-t border-border-strong pt-2">
+        <div class="flex items-baseline justify-between gap-2">
+          <h2
+            class="m-0 font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+          >
+            Curation
+          </h2>
           <LBadge v-if="savedCuration" tone="success" size="sm" aria-live="polite">
             Saved
           </LBadge>
@@ -339,13 +351,13 @@ async function togglePositiveVote(): Promise<void> {
             role="switch"
             :aria-checked="autoBlurPosts"
             aria-label="Blur low-value content"
-            class="relative h-5 w-9 shrink-0 rounded-full border transition-colors"
-            :class="autoBlurPosts ? 'border-primary bg-primary' : 'border-border-strong bg-surface-raised'"
+            class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors"
+            :class="autoBlurPosts ? 'bg-content' : 'bg-border-strong'"
             @click="toggleBlur"
           >
             <span
-              class="absolute top-1/2 size-3.5 -translate-y-1/2 rounded-full transition-[left]"
-              :class="autoBlurPosts ? 'left-[18px] bg-on-primary' : 'left-0.5 bg-content-subtle'"
+              class="absolute top-[3px] size-3.5 rounded-full bg-surface transition-[left]"
+              :class="autoBlurPosts ? 'left-[17px]' : 'left-[3px]'"
               aria-hidden="true"
             ></span>
           </button>
@@ -363,13 +375,13 @@ async function togglePositiveVote(): Promise<void> {
             role="switch"
             :aria-checked="autoHideProfiles"
             aria-label="Hide low-value creators"
-            class="relative h-5 w-9 shrink-0 rounded-full border transition-colors"
-            :class="autoHideProfiles ? 'border-primary bg-primary' : 'border-border-strong bg-surface-raised'"
+            class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors"
+            :class="autoHideProfiles ? 'bg-content' : 'bg-border-strong'"
             @click="toggleHide"
           >
             <span
-              class="absolute top-1/2 size-3.5 -translate-y-1/2 rounded-full transition-[left]"
-              :class="autoHideProfiles ? 'left-[18px] bg-on-primary' : 'left-0.5 bg-content-subtle'"
+              class="absolute top-[3px] size-3.5 rounded-full bg-surface transition-[left]"
+              :class="autoHideProfiles ? 'left-[17px]' : 'left-[3px]'"
               aria-hidden="true"
             ></span>
           </button>
@@ -378,14 +390,14 @@ async function togglePositiveVote(): Promise<void> {
         <div v-if="autoHideProfiles" class="ml-3 border-l border-border pl-3" data-testid="hide-subfields">
           <div class="flex items-center justify-between gap-3 py-1.5">
             <p class="text-sm text-content">Rank threshold</p>
-            <span class="flex w-28 items-center gap-1 rounded-lg border border-border-strong bg-surface px-2 py-1">
+            <span class="flex h-7 w-28 items-center gap-1 rounded-md border border-border-strong bg-surface px-2">
               <input
                 v-model="autoHideThreshold"
                 type="text"
                 inputmode="text"
                 data-numeric
                 aria-label="Rank threshold"
-                class="min-w-0 flex-1 border-0 bg-transparent text-right text-xs text-content outline-none"
+                class="min-w-0 flex-1 border-0 bg-transparent text-right font-mono text-[13px] text-content outline-none"
                 @blur="saveThreshold"
               />
               <span class="text-xs text-content-muted">XPI</span>
@@ -403,13 +415,13 @@ async function togglePositiveVote(): Promise<void> {
               role="switch"
               :aria-checked="autoHideIfDownvoted"
               aria-label="Only hide if we flagged"
-              class="relative h-5 w-9 shrink-0 rounded-full border transition-colors"
-              :class="autoHideIfDownvoted ? 'border-primary bg-primary' : 'border-border-strong bg-surface-raised'"
+              class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors"
+              :class="autoHideIfDownvoted ? 'bg-content' : 'bg-border-strong'"
               @click="toggleOnlyFlagged"
             >
               <span
-                class="absolute top-1/2 size-3.5 -translate-y-1/2 rounded-full transition-[left]"
-                :class="autoHideIfDownvoted ? 'left-[18px] bg-on-primary' : 'left-0.5 bg-content-subtle'"
+                class="absolute top-[3px] size-3.5 rounded-full bg-surface transition-[left]"
+                :class="autoHideIfDownvoted ? 'left-[17px]' : 'left-[3px]'"
                 aria-hidden="true"
               ></span>
             </button>
@@ -430,13 +442,13 @@ async function togglePositiveVote(): Promise<void> {
             role="switch"
             :aria-checked="autoHidePositiveVoteToggle"
             aria-label="Keep well-voted creators visible"
-            class="relative h-5 w-9 shrink-0 rounded-full border transition-colors"
-            :class="autoHidePositiveVoteToggle ? 'border-primary bg-primary' : 'border-border-strong bg-surface-raised'"
+            class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors"
+            :class="autoHidePositiveVoteToggle ? 'bg-content' : 'bg-border-strong'"
             @click="togglePositiveVote"
           >
             <span
-              class="absolute top-1/2 size-3.5 -translate-y-1/2 rounded-full transition-[left]"
-              :class="autoHidePositiveVoteToggle ? 'left-[18px] bg-on-primary' : 'left-0.5 bg-content-subtle'"
+              class="absolute top-[3px] size-3.5 rounded-full bg-surface transition-[left]"
+              :class="autoHidePositiveVoteToggle ? 'left-[17px]' : 'left-[3px]'"
               aria-hidden="true"
             ></span>
           </button>
@@ -449,7 +461,7 @@ async function togglePositiveVote(): Promise<void> {
         >
           <div class="flex items-center justify-between gap-3 py-1.5">
             <p class="text-sm text-content">Positive vote ratio</p>
-            <span class="flex w-28 items-center gap-1 rounded-lg border border-border-strong bg-surface px-2 py-1">
+            <span class="flex h-7 w-28 items-center gap-1 rounded-md border border-border-strong bg-surface px-2">
               <input
                 v-model.number="positiveVoteRatio"
                 type="number"
@@ -457,7 +469,7 @@ async function togglePositiveVote(): Promise<void> {
                 max="100"
                 data-numeric
                 aria-label="Positive vote ratio"
-                class="min-w-0 flex-1 border-0 bg-transparent text-right text-xs text-content outline-none"
+                class="min-w-0 flex-1 border-0 bg-transparent text-right font-mono text-[13px] text-content outline-none"
                 @blur="saveRatio"
               />
               <span class="text-xs text-content-muted">%</span>

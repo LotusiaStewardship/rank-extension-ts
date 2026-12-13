@@ -238,17 +238,27 @@ async function consolidateFromWallet(): Promise<void> {
 <template>
   <div class="flex flex-col gap-[var(--density-section-gap)]">
     <header>
-      <h1 class="text-lg font-semibold text-content">Wallet</h1>
+      <h1
+        class="font-serif text-[26px] font-medium leading-[1.1] tracking-[-0.015em] text-content"
+      >
+        Wallet
+      </h1>
     </header>
 
     <section class="rounded-xl border border-border bg-surface-raised px-4 py-[var(--density-row-py)]">
       <div class="flex items-start justify-between gap-4">
         <div class="min-w-0">
-          <p class="text-[10px] uppercase tracking-[0.16em] text-content-subtle">
+          <p
+            class="font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+          >
             Your wallet
           </p>
           <p class="mt-1 flex items-baseline gap-1.5">
-            <span data-numeric class="text-xl font-semibold text-content">
+            <span
+              data-numeric
+              data-testid="wallet-balance-figure"
+              class="font-mono text-3xl font-medium leading-[1.05] tracking-[-0.03em] text-content tabular-nums"
+            >
               {{ balanceXPI }}
             </span>
             <span class="text-xs text-content-muted">XPI</span>
@@ -303,20 +313,22 @@ async function consolidateFromWallet(): Promise<void> {
     <LCard padding="sm">
       <div class="mb-1.5 flex items-baseline justify-between gap-2">
         <h2 class="text-xs font-semibold text-content">Receive</h2>
-        <span class="text-[10px] uppercase tracking-[0.16em] text-content-subtle">
+        <span
+          class="font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+        >
           Optional amount
         </span>
       </div>
       <div class="flex items-end gap-2">
         <label class="min-w-0 flex-1">
           <span class="mb-1 block text-xs text-content-muted">Request amount</span>
-          <span class="flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5">
+          <span class="flex h-8 items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2">
             <input
               v-model="requestAmount"
               type="text"
               inputmode="decimal"
               data-numeric
-              class="min-w-0 flex-1 border-0 bg-transparent text-sm text-content outline-none"
+              class="min-w-0 flex-1 border-0 bg-transparent font-mono text-[13px] text-content outline-none"
             />
             <span class="text-xs text-content-muted">XPI</span>
           </span>
@@ -338,7 +350,11 @@ async function consolidateFromWallet(): Promise<void> {
     <LCard padding="sm">
       <div class="mb-1.5 flex items-baseline justify-between gap-2">
         <h2 class="text-xs font-semibold text-content">Give</h2>
-        <span class="text-[10px] uppercase tracking-[0.16em] text-content-subtle">On chain</span>
+        <span
+          class="font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+        >
+          On chain
+        </span>
       </div>
       <LStatePanel v-if="isEmptyWallet" state="insufficient-funds">
         <template #title>Nothing to give yet.</template>
@@ -355,7 +371,7 @@ async function consolidateFromWallet(): Promise<void> {
               type="text"
               spellcheck="false"
               :disabled="processing"
-              class="w-full rounded-lg border bg-surface px-2.5 py-1.5 text-sm text-content outline-none disabled:opacity-50"
+              class="h-8 w-full rounded-md border bg-surface-raised px-2 font-mono text-[13px] text-content outline-none disabled:opacity-50"
               :class="outAddressStatus === 'success'
                 ? 'border-success'
                 : outAddressStatus === 'error'
@@ -366,7 +382,7 @@ async function consolidateFromWallet(): Promise<void> {
           <label class="min-w-0">
             <span class="mb-1 block text-xs text-content-muted">Amount</span>
             <span
-              class="flex items-center gap-1.5 rounded-lg border bg-surface px-2.5 py-1.5 disabled:opacity-50"
+              class="flex h-8 items-center gap-1.5 rounded-md border bg-surface-raised px-2 disabled:opacity-50"
               :class="outValueStatus === 'success'
                 ? 'border-success'
                 : outValueStatus === 'error'
@@ -379,7 +395,7 @@ async function consolidateFromWallet(): Promise<void> {
                 inputmode="decimal"
                 data-numeric
                 :disabled="processing"
-                class="min-w-0 flex-1 border-0 bg-transparent text-sm text-content outline-none"
+                class="min-w-0 flex-1 border-0 bg-transparent font-mono text-[13px] text-content outline-none"
               />
               <span class="text-xs text-content-muted">XPI</span>
             </span>
@@ -422,7 +438,7 @@ async function consolidateFromWallet(): Promise<void> {
       </div>
       <p class="text-sm text-content-muted">
         <template v-if="needsConsolidation && utxoCount !== null">
-          <span data-numeric class="font-semibold text-content">{{ utxoCount }}</span>
+          <span data-numeric class="font-mono font-semibold text-content">{{ utxoCount }}</span>
           outputs. Combining them once makes each vote cheaper to spend.
         </template>
         <template v-else>Your output set is already consolidated.</template>

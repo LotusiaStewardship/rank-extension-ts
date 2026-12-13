@@ -24,7 +24,14 @@
  * the sub-fields' dependency on the hide toggle, the ratio sub-field's
  * dependency on the positive-vote exemption switch, and the Saved flash.
  * The ready gate also pins the merged ledger's render (DEV-660): one row
- * per post, reading the re-cast's latest values. No copy may carry an em
+ * per post, reading the re-cast's latest values. The DEV-651 anatomy gate
+ * pins the mockup's type and framing where the pages carry it: the serif
+ * 26px/500 page titles, the Overview stats as the joined hairline grid
+ * (not LStat cards), the verb chips' 9% tinted fills, the curly-quoted
+ * ledger target with its mono handle and mono aggregate line, the mono
+ * 13px wallet hero figure, the ink-inversion presets and switches, the
+ * Settings ruled sections with their mono uppercase heads and the Opt out
+ * link, and the state panels' raised Retry buttons. No copy may carry an em
  * dash.
  */
 
@@ -325,6 +332,11 @@ describe('OverviewPage renders every contract state', () => {
         })
         expect(el.textContent).toContain('Votes not updated.')
         expect(el.textContent).toContain('Retry')
+        // The retry action carries the default raised treatment (DEV-651)
+        const retry = Array.from(el.querySelectorAll('button')).find(
+          button => button.textContent!.trim() === 'Retry',
+        )
+        expect(retry!.className).toContain('bg-surface-raised')
         // The offline notice frame 21 draws beside the standing figures
         expect(el.textContent).toContain(
           'Showing the figures from your last sync.',
@@ -426,6 +438,33 @@ describe('OverviewPage renders ready', () => {
     )
     expect(el.textContent).toContain(memberSince)
     expect(el.textContent).toContain('100 XPI')
+    // DEV-651 anatomy: the serif 26px/500 page title, the stats as the
+    // mockup's joined hairline grid (four raised cells in one bordered
+    // tile, mono values), and the endorse chip's 9% tinted fill
+    const title = el.querySelector('h1')!
+    expect(title.className).toContain('font-serif')
+    expect(title.className).toContain('text-[26px]')
+    expect(title.className).toContain('font-medium')
+    const stats = el.querySelector('[data-testid="overview-stats"]')!
+    expect(stats.className).toContain('gap-px')
+    expect(stats.className).toContain('bg-border')
+    expect(stats.className).toContain('rounded-lg')
+    const cells = el.querySelectorAll('[data-testid="overview-stat"]')
+    expect(cells).toHaveLength(4)
+    const balanceValue = cells[0]!.querySelector('[data-numeric]')!
+    expect(balanceValue.textContent).toContain('12,480')
+    expect(balanceValue.className).toContain('font-mono')
+    expect(balanceValue.className).toContain('font-medium')
+    expect(cells[2]!.textContent).toContain('Lotus burned')
+    const verb = el.querySelector('[data-testid="ledger-row-verb"]')!
+    expect(verb.className).toContain('bg-success/[0.09]')
+    expect(verb.className).toContain('text-success')
+    // The aggregate line is mono
+    expect(
+      el
+        .querySelector('[data-testid="ledger-row-aggregate"]')!
+        .className,
+    ).toContain('font-mono')
     expect(el.textContent).not.toContain('\u2014')
   })
 
@@ -449,8 +488,18 @@ describe('OverviewPage renders ready', () => {
     // totals sum the two posts' latest amounts once each
     expect(el.textContent).toContain('Flag')
     expect(el.textContent).toContain('200 XPI')
-    expect(el.textContent).toContain('burned300XPI')
-    expect(el.textContent).toContain('Votes cast2')
+    const cells = el.querySelectorAll('[data-testid="overview-stat"]')
+    expect(cells[1]!.textContent).toContain('Votes cast')
+    expect(cells[1]!.textContent).toContain('2')
+    expect(cells[2]!.textContent).toContain('Lotus burned')
+    expect(cells[2]!.textContent).toContain('300')
+    // The re-cast's chip is the flag verb with its 9% tinted fill
+    const flagVerb = Array.from(
+      el.querySelectorAll('[data-testid="ledger-row-verb"]'),
+    ).find(verb => verb.textContent!.trim() === 'Flag')
+    expect(flagVerb).toBeTruthy()
+    expect(flagVerb!.className).toContain('bg-danger/[0.09]')
+    expect(flagVerb!.className).toContain('text-danger')
     // One aggregate request per post, never per historical cast
     expect(fetchMock).toHaveBeenCalledTimes(2)
     const urls = fetchMock.mock.calls.map(
@@ -493,11 +542,21 @@ describe('OverviewPage ledger rows link to the post on X', () => {
       expect(link.getAttribute('target')).toBe('_blank')
       expect(link.getAttribute('rel')).toBe('noopener noreferrer')
       // The content-derived accessible name identifies the post
-      expect(link.textContent!.replace(/\s+/g, ' ').trim()).toMatch(/^.+ @\w+$/)
+      expect(link.textContent!.replace(/\s+/g, ' ').trim()).toMatch(
+        /^.+ @\w+$/,
+      )
+      // The target line is the 13px muted line the mockup draws, and the
+      // excerpt reads inside curly quotes
+      expect(link.textContent).toContain('\u201c')
+      expect(link.textContent).toContain('\u201d')
+      expect(link.closest('p')!.className).toContain('text-[13px]')
+      expect(link.closest('p')!.className).toContain('text-content-muted')
+      // The handle is the mono, subtle span
+      expect(link.querySelector('span')!.className).toContain('font-mono')
     }
     // The first link is the newest row, the second entry cast
     expect(links[0]!.textContent!.replace(/\s+/g, ' ').trim()).toBe(
-      'The news bulletin goes to every new wallet. @birch',
+      '\u201cThe news bulletin goes to every new wallet.\u201d @birch',
     )
   })
 
@@ -738,6 +797,14 @@ describe('WalletPage renders', () => {
     expect(el.textContent).toContain('No transactions yet.')
     expect(el.textContent).toContain('Your output set is already consolidated.')
     expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
+    // DEV-651: the serif 26px/500 title and the mono text-3xl/500 hero figure
+    const title = el.querySelector('h1')!
+    expect(title.className).toContain('font-serif')
+    expect(title.className).toContain('text-[26px]')
+    const figure = el.querySelector('[data-testid="wallet-balance-figure"]')!
+    expect(figure.className).toContain('font-mono')
+    expect(figure.className).toContain('text-3xl')
+    expect(figure.className).toContain('font-medium')
     expect(el.textContent).not.toContain('\u2014')
   })
 
@@ -817,6 +884,10 @@ describe('CurationPage renders', () => {
     })
     expect(el.textContent).toContain('Rank threshold')
     expect(el.textContent).toContain('XPI')
+    // The on switch reads the ink inversion: content track, surface knob
+    expect(hideSwitch.className).toContain('bg-content')
+    expect(hideSwitch.querySelector('span')!.className).toContain('bg-surface')
+    expect(hideSwitch.querySelector('span')!.className).toContain('left-[17px]')
     expect(el.textContent).not.toContain('\u2014')
     testStore.settingsValues['autoHideProfiles'] = 'false'
   })
@@ -827,6 +898,16 @@ describe('CurationPage renders', () => {
     await vi.waitFor(() => {
       expect(el.textContent).toContain('Vote amount')
     })
+    // DEV-651: the serif 26px/500 title and the ruled section framing
+    const title = el.querySelector('h1')!
+    expect(title.className).toContain('font-serif')
+    expect(title.className).toContain('text-[26px]')
+    const group = el.querySelector('section')!
+    expect(group.className).toContain('border-t')
+    expect(group.className).toContain('border-border-strong')
+    const head = group.querySelector('h2')!
+    expect(head.className).toContain('font-mono')
+    expect(head.className).toContain('uppercase')
     const preset = Array.from(el.querySelectorAll('button')).find(button =>
       button.textContent!.trim().startsWith('10'),
     ) as HTMLButtonElement
@@ -835,6 +916,9 @@ describe('CurationPage renders', () => {
       expect(testStore.settingsValues['voteAmount']).toBe('10')
       expect(el.textContent).toContain('Saved')
     })
+    // The pressed preset reads the ink inversion, not the primary fill
+    expect(preset.className).toContain('bg-content')
+    expect(preset.className).toContain('text-surface')
     testStore.settingsValues['voteAmount'] = '100'
   })
 
@@ -934,5 +1018,44 @@ describe('SettingsPage renders', () => {
     )
     expect(el.textContent).toContain('Registered')
     expect(el.textContent).not.toContain('0.12.2')
+  })
+
+  it('renders ruled sections with mono uppercase heads and Opt out as a link that opts out', async () => {
+    stubFetch([])
+    const el = await mountPage(SettingsPage, {
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Registered')
+    })
+    // DEV-651: the serif 26px/500 title and five ruled sections with the
+    // mono uppercase group heads
+    const title = el.querySelector('h1')!
+    expect(title.className).toContain('font-serif')
+    expect(title.className).toContain('text-[26px]')
+    const groups = el.querySelectorAll('section.border-t')
+    expect(groups).toHaveLength(5)
+    for (const group of groups) {
+      expect(group.className).toContain('border-border-strong')
+      const head = group.querySelector('h2')!
+      expect(head.className).toContain('font-mono')
+      expect(head.className).toContain('uppercase')
+    }
+    // Opt out is the accent link the mockup draws, not a button; clicking
+    // it clears the registration in place
+    const optOut = el.querySelector(
+      '[data-testid="opt-out-link"]',
+    ) as HTMLAnchorElement
+    expect(optOut.tagName).toBe('A')
+    expect(optOut.textContent!.trim()).toBe('Opt out')
+    optOut.click()
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Not registered')
+      expect(instanceSend).toHaveBeenCalledWith(
+        'popup:registerInstance',
+        expect.objectContaining({ optin: false }),
+      )
+    })
+    expect(el.textContent).not.toContain('\u2014')
   })
 })

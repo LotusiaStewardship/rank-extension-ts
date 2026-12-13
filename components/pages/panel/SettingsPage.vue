@@ -153,14 +153,25 @@ async function optOut(): Promise<void> {
 <template>
   <div class="flex flex-col gap-[var(--density-section-gap)]">
     <header>
-      <h1 class="text-lg font-semibold text-content">Settings</h1>
+      <h1
+        class="font-serif text-[26px] font-medium leading-[1.1] tracking-[-0.015em] text-content"
+      >
+        Settings
+      </h1>
       <p class="text-sm text-content-muted">
         Keys, registration, appearance, and links.
       </p>
     </header>
 
-    <section class="rounded-xl border border-border bg-surface p-3">
-      <h2 class="text-xs font-semibold text-content">Recovery phrase</h2>
+    <!-- Ruled sections (DEV-651): the mockup's settings-group framing, a top
+         hairline in --border-strong and a mono uppercase head, in place of
+         boxed cards -->
+    <section class="border-t border-border-strong pt-2">
+      <h2
+        class="m-0 font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+      >
+        Recovery phrase
+      </h2>
       <div class="mt-2 flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="text-sm text-content">Your 12 words</p>
@@ -180,7 +191,7 @@ async function optOut(): Promise<void> {
         rows="2"
         readonly
         aria-label="Recovery phrase"
-        class="mt-2 w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-content"
+        class="mt-2 w-full rounded-md border border-border-strong bg-surface-raised px-2 py-[7px] font-mono text-[13px] leading-[1.5] text-content"
       ></textarea>
       <LInlineNotice
         class="mt-2"
@@ -191,15 +202,19 @@ async function optOut(): Promise<void> {
       />
     </section>
 
-    <section class="rounded-xl border border-border bg-surface p-3">
-      <h2 class="text-xs font-semibold text-content">Restore wallet</h2>
+    <section class="border-t border-border-strong pt-2">
+      <h2
+        class="m-0 font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+      >
+        Restore wallet
+      </h2>
       <label class="mt-2 block">
         <span class="mb-1 block text-xs text-content-muted">Recovery phrase</span>
         <textarea
           v-model="restorePhrase"
           rows="2"
           placeholder="12 words, separated by spaces"
-          class="w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-content outline-none"
+          class="w-full rounded-md border border-border-strong bg-surface-raised px-2 py-[7px] font-mono text-[13px] leading-[1.5] text-content outline-none"
         ></textarea>
       </label>
       <p class="mt-1 text-xs text-content-muted">
@@ -227,8 +242,12 @@ async function optOut(): Promise<void> {
       </p>
     </section>
 
-    <section class="rounded-xl border border-border bg-surface p-3">
-      <h2 class="text-xs font-semibold text-content">Stewardship registration</h2>
+    <section class="border-t border-border-strong pt-2">
+      <h2
+        class="m-0 font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+      >
+        Stewardship registration
+      </h2>
       <div class="mt-2 flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="text-sm text-content">Status</p>
@@ -240,14 +259,11 @@ async function optOut(): Promise<void> {
           <LBadge :tone="registered ? 'success' : 'neutral'">
             {{ registered ? 'Registered' : 'Not registered' }}
           </LBadge>
-          <button
-            v-if="registered"
-            type="button"
-            class="rounded-lg border border-border-strong bg-surface-raised px-3 py-1.5 text-xs font-medium text-content transition-colors hover:bg-surface-sunken"
-            @click="optOut"
-          >
+          <!-- The mockup draws Opt out as an accent link, not a button
+               (DEV-651); the handler runs on click, navigation prevented -->
+          <LLink v-if="registered" href="#settings" data-testid="opt-out-link" @click.prevent="optOut">
             Opt out
-          </button>
+          </LLink>
           <button
             v-else
             type="button"
@@ -261,8 +277,12 @@ async function optOut(): Promise<void> {
       </div>
     </section>
 
-    <section class="rounded-xl border border-border bg-surface p-3">
-      <h2 class="text-xs font-semibold text-content">Appearance</h2>
+    <section class="border-t border-border-strong pt-2">
+      <h2
+        class="m-0 font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+      >
+        Appearance
+      </h2>
       <div class="mt-2 flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="text-sm text-content">Theme</p>
@@ -278,8 +298,12 @@ async function optOut(): Promise<void> {
       </div>
     </section>
 
-    <section class="rounded-xl border border-border bg-surface p-3">
-      <h2 class="text-xs font-semibold text-content">About</h2>
+    <section class="border-t border-border-strong pt-2">
+      <h2
+        class="m-0 font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+      >
+        About
+      </h2>
       <div class="mt-2 flex items-center justify-between gap-3">
         <span class="text-sm text-content-muted">Version</span>
         <span data-numeric class="font-mono text-sm text-content">{{ version }}</span>

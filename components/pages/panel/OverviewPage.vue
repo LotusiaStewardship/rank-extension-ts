@@ -18,7 +18,7 @@
 import { computed, inject, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Ref } from 'vue'
 /** Vue components */
-import { LInlineNotice, LSkeleton, LStat, LStatePanel } from '@lotusia/ui'
+import { LInlineNotice, LSkeleton, LStatePanel } from '@lotusia/ui'
 import type { SurfaceStateOrReady } from '@lotusia/ui'
 /** Types */
 import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
@@ -270,7 +270,11 @@ watch(
 <template>
   <div class="flex flex-col gap-[var(--density-section-gap)]">
     <header>
-      <h1 class="text-lg font-semibold text-content">Overview</h1>
+      <h1
+        class="font-serif text-[26px] font-medium leading-[1.1] tracking-[-0.015em] text-content"
+      >
+        Overview
+      </h1>
       <p class="text-sm text-content-muted">
         Your wallet and your votes, in one place.
       </p>
@@ -286,37 +290,71 @@ watch(
       claim="Showing the figures from your last sync."
     />
 
-    <div class="grid grid-cols-2 gap-2">
+    <!-- The joined hairline grid the mockup's stats draw (DEV-651): one
+         bordered tile, 1px gaps on --border, raised cells. The upstream
+         LStat variant is DEV-655; until it ships this is a local
+         composition. -->
+    <div
+      class="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border"
+      data-testid="overview-stats"
+    >
       <template v-if="loading">
-        <div class="rounded-xl border border-border bg-surface px-4 py-[var(--density-row-py)]">
+        <div class="bg-surface-raised px-[11px] py-[9px]" data-testid="overview-stat">
           <LSkeleton class="w-12" />
-          <LSkeleton class="mt-1.5 w-20" />
+          <LSkeleton class="mt-1.5 h-[15px] w-20" />
         </div>
-        <div class="rounded-xl border border-border bg-surface px-4 py-[var(--density-row-py)]">
+        <div class="bg-surface-raised px-[11px] py-[9px]" data-testid="overview-stat">
           <LSkeleton class="w-14" />
-          <LSkeleton class="mt-1.5 w-8" />
+          <LSkeleton class="mt-1.5 h-[15px] w-8" />
         </div>
-        <div class="rounded-xl border border-border bg-surface px-4 py-[var(--density-row-py)]">
+        <div class="bg-surface-raised px-[11px] py-[9px]" data-testid="overview-stat">
           <LSkeleton class="w-16" />
-          <LSkeleton class="mt-1.5 w-16" />
+          <LSkeleton class="mt-1.5 h-[15px] w-16" />
         </div>
-        <div class="rounded-xl border border-border bg-surface px-4 py-[var(--density-row-py)]">
+        <div class="bg-surface-raised px-[11px] py-[9px]" data-testid="overview-stat">
           <LSkeleton class="w-16" />
-          <LSkeleton class="mt-1.5 w-24" />
+          <LSkeleton class="mt-1.5 h-[15px] w-24" />
         </div>
       </template>
       <template v-else>
-        <LStat
-          label="Balance"
-          :value="walletState ? formatXPI(walletState.balance.total) : '0'"
-          unit="XPI"
-        />
-        <LStat label="Votes cast" :value="ledgerEntries.length.toLocaleString('en-US')" />
-        <LStat label="Lotus burned" :value="burnedXPI" unit="XPI" />
-        <LStat
-          label="Member since"
-          :value="registered && instanceCreatedAt ? formatDateLong(instanceCreatedAt) : 'Not yet'"
-        />
+        <div class="grid content-start gap-0.5 bg-surface-raised px-[11px] py-[9px]" data-testid="overview-stat">
+          <span class="text-[13px] text-content-muted">Balance</span>
+          <span
+            data-numeric
+            class="whitespace-nowrap font-mono text-lg font-medium leading-[1.18] tracking-[-0.02em] text-content"
+          >
+            {{ walletState ? formatXPI(walletState.balance.total) : '0' }}
+            <span class="text-[13px] font-normal text-content-muted">XPI</span>
+          </span>
+        </div>
+        <div class="grid content-start gap-0.5 bg-surface-raised px-[11px] py-[9px]" data-testid="overview-stat">
+          <span class="text-[13px] text-content-muted">Votes cast</span>
+          <span
+            data-numeric
+            class="whitespace-nowrap font-mono text-lg font-medium leading-[1.18] tracking-[-0.02em] text-content"
+          >
+            {{ ledgerEntries.length.toLocaleString('en-US') }}
+          </span>
+        </div>
+        <div class="grid content-start gap-0.5 bg-surface-raised px-[11px] py-[9px]" data-testid="overview-stat">
+          <span class="text-[13px] text-content-muted">Lotus burned</span>
+          <span
+            data-numeric
+            class="whitespace-nowrap font-mono text-lg font-medium leading-[1.18] tracking-[-0.02em] text-content"
+          >
+            {{ burnedXPI }}
+            <span class="text-[13px] font-normal text-content-muted">XPI</span>
+          </span>
+        </div>
+        <div class="grid content-start gap-0.5 bg-surface-raised px-[11px] py-[9px]" data-testid="overview-stat">
+          <span class="text-[13px] text-content-muted">Member since</span>
+          <span
+            data-numeric
+            class="whitespace-nowrap font-mono text-lg font-medium leading-[1.18] tracking-[-0.02em] text-content"
+          >
+            {{ registered && instanceCreatedAt ? formatDateLong(instanceCreatedAt) : 'Not yet' }}
+          </span>
+        </div>
       </template>
     </div>
 
@@ -365,7 +403,7 @@ watch(
         <template #action>
           <button
             type="button"
-            class="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-primary-text transition-colors hover:bg-surface-sunken disabled:pointer-events-none disabled:opacity-50"
+            class="rounded-lg border border-border-strong bg-surface-raised px-3 py-1.5 text-sm font-medium text-primary-text transition-colors hover:bg-surface-sunken disabled:pointer-events-none disabled:opacity-50"
             @click="retry"
           >
             Retry
@@ -381,7 +419,7 @@ watch(
         <template #action>
           <button
             type="button"
-            class="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-primary-text transition-colors hover:bg-surface-sunken disabled:pointer-events-none disabled:opacity-50"
+            class="rounded-lg border border-border-strong bg-surface-raised px-3 py-1.5 text-sm font-medium text-primary-text transition-colors hover:bg-surface-sunken disabled:pointer-events-none disabled:opacity-50"
             @click="retry"
           >
             Retry
@@ -398,8 +436,11 @@ watch(
         >
           <div class="flex items-center gap-2">
             <span
-              class="rounded px-1.5 py-0.5 font-mono text-xs uppercase tracking-wide"
-              :class="row.isEndorse ? 'text-success' : 'text-danger'"
+              data-testid="ledger-row-verb"
+              class="rounded-[3px] border border-transparent px-[5px] py-[3px] font-mono text-[13px] font-medium uppercase leading-none tracking-[0.05em]"
+              :class="row.isEndorse
+                ? 'bg-success/[0.09] text-success'
+                : 'bg-danger/[0.09] text-danger'"
             >
               {{ row.verb }}
             </span>
@@ -408,7 +449,7 @@ watch(
           </div>
           <!-- The excerpt and handle are the row's link to the post on X:
                quiet at rest, underlined on hover and keyboard focus -->
-          <p class="text-sm leading-snug text-content">
+          <p class="text-[13px] leading-[1.4] text-content-muted">
             <a
               class="underline-offset-2 hover:underline focus-visible:underline"
               :href="row.postUrl"
@@ -416,11 +457,14 @@ watch(
               rel="noopener noreferrer"
               data-testid="ledger-row-link"
             >
-              {{ row.entry.targetExcerpt }}
-              <span class="text-content-muted">@{{ row.entry.profileId }}</span>
+              &ldquo;{{ row.entry.targetExcerpt }}&rdquo;
+              <span class="font-mono text-content-subtle">@{{ row.entry.profileId }}</span>
             </a>
           </p>
-          <div class="flex items-center gap-1.5 text-xs">
+          <div
+            data-testid="ledger-row-aggregate"
+            class="flex items-center gap-1.5 font-mono text-[13px] leading-[1.2] text-content-muted"
+          >
             <span
               class="inline-block size-1.5 shrink-0 rounded-full"
               :class="row.aggregateLoaded
@@ -440,11 +484,13 @@ watch(
       data-testid="wallet-health"
     >
       <div class="min-w-0">
-        <p class="text-[10px] uppercase tracking-[0.16em] text-content-subtle">
+        <p
+          class="mb-[3px] mt-0 font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+        >
           Wallet health
         </p>
         <p class="text-sm text-content-muted">
-          <span data-numeric class="font-semibold text-content">{{ utxoCount }}</span>
+          <span data-numeric class="font-mono font-semibold text-content">{{ utxoCount }}</span>
           outputs. Combining them once makes every vote cheaper to spend.
         </p>
       </div>
