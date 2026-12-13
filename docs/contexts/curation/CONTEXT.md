@@ -6,7 +6,7 @@
 
 Curation is the on-page X surface: it reads the page DOM through the
 Selector table, extracts identities through the Parser table, renders
-the RANK presentation (the Endorse/Flag vote controls, avatar
+the rank strip (the Endorse/Flag vote control, avatar
 reputation badges, the blurred overlay), and forwards vote intents to
 Wallet through the background runtime. It never touches key material
 and never signs. The surface is built on vanilla DOM only: plain
@@ -30,13 +30,13 @@ bundle.
   appeared, and sweeps every post already in the document BEFORE the
   mutation observer attaches, so server-rendered guest articles are
   processed without waiting for a mutation.
-- **Vote controls and presentation:** one Vue island per post action
+- **Rank strip and presentation:** one Vue island per post action
   row composing `LVoteControl` from `@lotusia/ui` (overlay-legal in the
   ui package's manifest), speaking the public Endorse/Flag vocabulary,
   and the `BlurredPostOverlay` shadow surface, plus the host-page
   effects stylesheet (hide, blur, avatar reputation badges) injected
-  into `document.head`. Guest pages get ranking fetch, hide, blur, and
-  reveal; badges and vote islands are logged-in only.
+  into `document.head`. Guest pages get the read-only strip, ranking
+  fetch, hide, blur, and reveal; badges are logged-in only.
 - **Post and profile metadata caches:** `PostMeta` and `ProfileMeta`
   (has voted, sats, txids) persisted per script payload in
   `chrome.storage.local`, served from the background instance store.
@@ -63,7 +63,7 @@ bundle.
 5. **A parser change is a fixture change.** The saved DOM fixtures are
    the record of the X shapes this surface supports; a parser edit that
    changes a pinned result is a reviewed compatibility event.
-6. **Public vocabulary in rendered copy.** The vote controls speak
+6. **Public vocabulary in rendered copy.** The rank strip speaks
    Endorse and Flag; Upvote and Downvote never appear in UI copy.
 7. **Host-page effects are `--rank-` namespaced.** The host stylesheet
    declares every custom property on the extension-owned rules that
@@ -79,7 +79,7 @@ bundle.
 - **Protocol:** cached rankings and auth'd API results arrive through
   the background runtime.
 - **`@lotusia/theme`, `@lotusia/ui` (pinned):** tokens, the overlay
-  primitives, and the overlay-legal vote control.
+  primitives, the overlay-legal vote control, and the rank strip.
 
 ### Exposes (downstream)
 
@@ -89,15 +89,16 @@ bundle.
 
 ## Deliberate gaps (v2 rebuild)
 
-- **Guest badges and votes are deferred,** as DEV-402 scoped them:
-  guest pages get ranking fetch, hide, blur, and reveal; badges and
-  vote islands remain logged-in only pending live-DOM verification.
+- **Guest badges and vote actions are deferred,** as DEV-402 scoped
+  them: guest pages get the read-only strip, ranking fetch, hide, blur,
+  and reveal; badges remain logged-in only pending live-DOM
+  verification.
 - **v1 niceties not carried into the rebuild,** outside the DEV-558
   parity checklist, pending a follow-up decision: the Grok button
   cleanup, notification and direct-message avatar processing, and
   profile popup and profile-stats handling.
-- **Per-post vote count display is not carried:** the design model's
-  vote control has no count presentation.
+- **The revealed per-post counts are carried in the rank strip's meta
+  row;** `LVoteControl` itself has no count presentation.
 
 ## Open questions
 
