@@ -1,25 +1,19 @@
 <script lang="ts" setup>
 /**
  * The onboarding register step (DEV-634, mockup frame 10): the three
- * confirmed program benefits, the note that says voting works either way,
- * and Register and Not now as peers. Declining is a decision, not a
- * dismissal. The copy names no cadence: the repo copy confirms the news
- * bulletin, the engagement rewards, and the onboarding fund, nothing
- * monthly.
+ * confirmed program benefits and the note that says voting works either
+ * way. The Register and Not now actions are peers in the shell's pinned
+ * footer (DEV-652); declining is a decision, not a dismissal. The copy
+ * names no cadence: the repo copy confirms the news bulletin, the
+ * engagement rewards, and the onboarding fund, nothing monthly.
  */
 /**
  * Vue properties
  */
 const props = defineProps<{
-  /** Whether the registration round is in flight */
-  registering: boolean
   /** The quiet failure line, empty while none */
   error: string
 }>()
-/**
- * Vue emits
- */
-const emit = defineEmits(['register', 'skip'])
 /**
  * Constants
  */
@@ -74,26 +68,6 @@ const benefits = [
     <p class="text-xs leading-snug text-content-muted">
       Registration is not a gate. Voting works either way.
     </p>
-    <div class="mt-auto flex gap-2 border-t border-border pb-3 pt-2.5">
-      <button
-        type="button"
-        data-testid="onboarding-register-skip"
-        :disabled="props.registering"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-base font-medium text-content transition-colors hover:border-content-muted disabled:pointer-events-none disabled:opacity-50"
-        @click="emit('skip')"
-      >
-        Not now
-      </button>
-      <button
-        type="button"
-        data-testid="onboarding-register-submit"
-        :disabled="props.registering"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-base font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-50"
-        @click="emit('register')"
-      >
-        {{ props.registering ? 'Registering...' : 'Register' }}
-      </button>
-    </div>
   </div>
 </template>
 <!--

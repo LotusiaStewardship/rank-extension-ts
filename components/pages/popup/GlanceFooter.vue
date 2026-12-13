@@ -37,7 +37,7 @@ const showWorkspace = canOpenWorkspace()
     <button
       v-if="!props.empty && showWorkspace"
       type="button"
-      class="inline-flex min-h-10 w-full items-center justify-center rounded-md bg-primary px-3 text-base font-medium text-on-primary transition-colors hover:bg-primary-hover"
+      class="inline-flex min-h-10 w-full items-center justify-center rounded-md bg-primary px-3 text-[16px] font-medium text-on-primary transition-colors hover:bg-primary-hover"
       @click="emit('open-workspace')"
     >
       Open workspace
@@ -45,14 +45,14 @@ const showWorkspace = canOpenWorkspace()
     <div v-else-if="props.empty" class="grid grid-cols-2 gap-2">
       <button
         type="button"
-        class="inline-flex min-h-10 items-center justify-center rounded-md bg-primary px-3 text-base font-medium text-on-primary transition-colors hover:bg-primary-hover"
+        class="inline-flex min-h-10 items-center justify-center rounded-md bg-primary px-3 text-[16px] font-medium text-on-primary transition-colors hover:bg-primary-hover"
         @click="emit('receive')"
       >
         Receive
       </button>
       <button
         type="button"
-        class="inline-flex min-h-10 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-base font-medium text-content transition-colors hover:border-content-muted"
+        class="inline-flex min-h-10 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-[13px] font-medium text-content transition-colors hover:border-content-muted"
         @click="emit('give')"
       >
         Give

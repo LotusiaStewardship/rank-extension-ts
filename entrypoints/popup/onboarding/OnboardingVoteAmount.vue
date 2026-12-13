@@ -3,7 +3,8 @@
  * The onboarding vote amount step (DEV-634, mockup frame 11): the
  * presets, the custom amount with its XPI unit, and the burn policy line.
  * Every Endorse and Flag burns the same amount either direction. The
- * parent owns the value and the write.
+ * parent owns the value and the write, and the shell's pinned footer
+ * owns the Back and Continue actions (DEV-652).
  */
 /** Modules */
 import { VOTE_AMOUNT_PRESETS } from './state'
@@ -13,13 +14,11 @@ import { VOTE_AMOUNT_PRESETS } from './state'
 const props = defineProps<{
   /** The amount as typed or preset */
   amount: string
-  /** Whether the amount can be stored; the action stays disabled otherwise */
-  valid: boolean
 }>()
 /**
  * Vue emits
  */
-const emit = defineEmits(['update:amount', 'back', 'continue'])
+const emit = defineEmits(['update:amount'])
 /**
  * Functions
  */
@@ -95,29 +94,9 @@ function onAmountInput(event: Event): void {
     <p class="text-xs leading-snug text-content-muted">
       This amount burns with every Endorse or Flag.
     </p>
-    <p
-      class="mt-auto border-t border-border pt-2 text-xs leading-normal text-content-muted"
-    >
+    <p class="border-t border-border pt-2 text-xs leading-normal text-content-muted">
       Voting burns Lotus: the same amount either direction.
     </p>
-    <div class="flex gap-2 border-t border-border pb-3 pt-2.5">
-      <button
-        type="button"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-base font-medium text-content transition-colors hover:border-content-muted"
-        @click="emit('back')"
-      >
-        Back
-      </button>
-      <button
-        type="button"
-        data-testid="onboarding-vote-continue"
-        :disabled="!props.valid"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-base font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:bg-border disabled:text-content-subtle"
-        @click="emit('continue')"
-      >
-        Continue
-      </button>
-    </div>
   </div>
 </template>
 <!--

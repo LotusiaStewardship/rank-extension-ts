@@ -2,10 +2,11 @@
 /**
  * The onboarding create step (DEV-634, mockup frame 07): the generated
  * 12 words in a grid, the consequence named above the grid, the hide
- * toggle, and the checkbox as the gate. Continue stays disabled until the
- * sentence has been read, so no second dialog is needed. The words the
- * grid shows are the real generated phrase; the mockup's placeholder
- * fineprint does not apply.
+ * toggle, and the checkbox as the gate. The shell's pinned footer owns
+ * the Back and Continue actions, and Continue stays disabled until the
+ * sentence has been read, so no second dialog is needed (DEV-652). The
+ * words the grid shows are the real generated phrase; the mockup's
+ * placeholder fineprint does not apply.
  */
 /** Vue components */
 import { LInlineNotice } from '@lotusia/ui'
@@ -23,12 +24,7 @@ const props = defineProps<{
 /**
  * Vue emits
  */
-const emit = defineEmits([
-  'toggle-reveal',
-  'update:wroteDown',
-  'back',
-  'continue',
-])
+const emit = defineEmits(['toggle-reveal', 'update:wroteDown'])
 /**
  * Functions
  */
@@ -95,24 +91,6 @@ function onWroteDown(event: Event): void {
       />
       I wrote them down
     </label>
-    <div class="mt-auto flex gap-2 border-t border-border pb-3 pt-2.5">
-      <button
-        type="button"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-base font-medium text-content transition-colors hover:border-content-muted"
-        @click="emit('back')"
-      >
-        Back
-      </button>
-      <button
-        type="button"
-        data-testid="onboarding-seed-continue"
-        :disabled="!props.wroteDown"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-base font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:bg-border disabled:text-content-subtle"
-        @click="emit('continue')"
-      >
-        Continue
-      </button>
-    </div>
   </div>
 </template>
 <!--

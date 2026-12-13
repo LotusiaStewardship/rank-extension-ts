@@ -521,3 +521,153 @@ describe('the onboarding import path', () => {
     ).toBe(wrongTail[0] ?? '')
   })
 })
+
+describe('the pinned footer (DEV-652)', () => {
+  /** The signing WIF the mocked background answers with, built at run time */
+  let signingWif: string
+
+  beforeEach(() => {
+    signingWif = WalletBuilder.buildWalletState(
+      WalletBuilder.newMnemonic().toString(),
+    ).signingKey
+    vi.clearAllMocks()
+    testStore.voteAmount = '100'
+    walletSend.mockImplementation(async (method: string, data?: unknown) => {
+      if (method === 'popup:initializeWallet') {
+        return walletStateFor('lotus_16PSJQrF8xbn6NmvRVM9sD12HvsyuQjLQ')
+      }
+      if (method === 'popup:loadSigningKey') {
+        return signingWif
+      }
+      throw new Error(`unexpected wallet message: ${method}`)
+    })
+    instanceSend.mockResolvedValue(undefined)
+  })
+
+  /** The footer element the shell pins under the scroll */
+  function footer(root: HTMLElement): HTMLElement {
+    return root.querySelector(
+      '[data-testid="onboarding-footer"]',
+    ) as HTMLElement
+  }
+
+  /** The scrollable body the actions must stay out of */
+  function body(root: HTMLElement): HTMLElement {
+    return root.querySelector('main') as HTMLElement
+  }
+
+  /** The footer's buttons, in DOM order */
+  function footerButtons(root: HTMLElement): HTMLButtonElement[] {
+    return [...footer(root).querySelectorAll('button')]
+  }
+
+  it('walks every step with its actions pinned outside the scroll', async () => {
+    const { root, completed } = mountOnboarding()
+
+    // the shell grid pins the three rows: header, scroll, footer
+    const shell = root.querySelector('div[class*="grid-rows-"]') as HTMLElement
+    expect(shell?.className).toContain('grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(body(root)).toBeTruthy()
+
+    // welcome: the price line is footer content, the footer holds no
+    // action, and the two path choices stay content buttons in the scroll
+    expect(
+      footer(root).querySelector('[data-testid="onboarding-welcome-price"]')
+        ?.textContent,
+    ).toContain('100 XPI per vote')
+    expect(footer(root).querySelector('button')).toBeNull()
+    expect(body(root).querySelectorAll('button')).toHaveLength(2)
+
+    // seed: Back is secondary at 13px, Continue primary at 16px, both
+    // in the footer and outside the scroll
+    await click(root, 'onboarding-create')
+    expect(caption(root)).toBe('Step 2 of 6 · Create')
+    const seedButtons = footerButtons(root)
+    expect(seedButtons).toHaveLength(2)
+    expect(seedButtons[0]!.textContent?.trim()).toBe('Back')
+    expect(seedButtons[0]!.className).toContain('text-[13px]')
+    expect(seedButtons[0]!.className).not.toContain('text-[16px]')
+    const seedContinue = seedButtons[1] as HTMLButtonElement
+    expect(seedContinue.dataset.testid).toBe('onboarding-seed-continue')
+    expect(seedContinue.className).toContain('text-[16px]')
+    expect(body(root).contains(seedContinue)).toBe(false)
+    // the checkbox gate still drives the pinned Continue
+    expect(seedContinue.disabled).toBe(true)
+    ;(
+      root.querySelector('[data-testid="onboarding-wrote-down"]') as HTMLInputElement
+    ).click()
+    await nextTick()
+    expect(seedContinue.disabled).toBe(false)
+
+    // confirm: one primary action, gated until the words match
+    const words = [
+      ...root.querySelectorAll('[data-testid="onboarding-seed-chip"]'),
+    ].map(chip => (chip.textContent ?? '').trim().replace(/^\d+/, '').trim())
+    await click(root, 'onboarding-seed-continue')
+    expect(caption(root)).toBe('Step 3 of 6 · Confirm')
+    const confirmButtons = footerButtons(root)
+    expect(confirmButtons).toHaveLength(1)
+    expect(confirmButtons[0]!.dataset.testid).toBe('onboarding-confirm-continue')
+    expect(confirmButtons[0]!.className).toContain('text-[16px]')
+    expect(confirmButtons[0]!.className).not.toContain('text-[13px]')
+    expect(body(root).contains(confirmButtons[0]!)).toBe(false)
+    expect((confirmButtons[0] as HTMLButtonElement).disabled).toBe(true)
+    const labels = [...root.querySelectorAll('label > span')].map(
+      span => (span.textContent ?? '').trim(),
+    )
+    const positions = labels
+      .filter(label => label.startsWith('Word '))
+      .map(label => Number(label.replace('Word ', '')))
+    positions.forEach((position, index) => {
+      const input = root.querySelector(
+        `[data-testid="onboarding-confirm-input-${index}"]`,
+      ) as HTMLInputElement
+      setInputValue(input, words[position - 1]!)
+    })
+    await nextTick()
+    expect((confirmButtons[0] as HTMLButtonElement).disabled).toBe(false)
+
+    // register: Not now secondary at 13px beside the primary opt-in
+    await click(root, 'onboarding-confirm-continue')
+    expect(caption(root)).toBe('Step 4 of 6 · Register')
+    const registerButtons = footerButtons(root)
+    expect(registerButtons).toHaveLength(2)
+    expect(registerButtons[0]!.dataset.testid).toBe('onboarding-register-skip')
+    expect(registerButtons[0]!.className).toContain('text-[13px]')
+    expect(registerButtons[1]!.dataset.testid).toBe('onboarding-register-submit')
+    expect(registerButtons[1]!.className).toContain('text-[16px]')
+    expect(body(root).contains(registerButtons[1]!)).toBe(false)
+
+    // vote amount: the figure keeps the display treatment, the actions
+    // stay pinned, and the gate follows the stored amount's validity
+    await click(root, 'onboarding-register-submit')
+    expect(caption(root)).toBe('Step 5 of 6 · Vote amount')
+    const figure = root.querySelector(
+      '[data-testid="onboarding-vote-figure"]',
+    ) as HTMLElement
+    expect(figure.className).toContain('leading-[1.05]')
+    expect(figure.className).toContain('tracking-[-0.03em]')
+    const voteButtons = footerButtons(root)
+    expect(voteButtons).toHaveLength(2)
+    expect(voteButtons[0]!.textContent?.trim()).toBe('Back')
+    expect(voteButtons[0]!.className).toContain('text-[13px]')
+    expect(voteButtons[1]!.dataset.testid).toBe('onboarding-vote-continue')
+    expect(voteButtons[1]!.className).toContain('text-[16px]')
+    expect(body(root).contains(voteButtons[1]!)).toBe(false)
+
+    // ready: Done secondary at 13px beside the primary way out
+    await click(root, 'onboarding-vote-continue')
+    expect(caption(root)).toBe('Step 6 of 6 · Ready')
+    const readyButtons = footerButtons(root)
+    expect(readyButtons).toHaveLength(2)
+    expect(readyButtons[0]!.dataset.testid).toBe('onboarding-ready-done')
+    expect(readyButtons[0]!.className).toContain('text-[13px]')
+    expect(readyButtons[1]!.dataset.testid).toBe('onboarding-ready-workspace')
+    expect(readyButtons[1]!.className).toContain('text-[16px]')
+    expect(body(root).contains(readyButtons[0]!)).toBe(false)
+
+    // the pinned Done still finishes the flow
+    await click(root, 'onboarding-ready-done')
+    expect(completed()).toBe(1)
+  })
+})

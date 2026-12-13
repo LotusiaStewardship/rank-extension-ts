@@ -7,8 +7,9 @@
  * fields assemble into the phrase the parent evaluates with the one rule
  * in `state.ts`, so the mnemonic check is written once. A quiet paste
  * path stays beside the grid for 15, 18, 21, and 24 word phrases, so a
- * v1 import is never lost. The pattern is lotus-web-wallet's restore
- * modal, on the extension's own markup.
+ * v1 import is never lost. The Back and Import wallet actions live in
+ * the shell's pinned footer (DEV-652). The pattern is lotus-web-wallet's
+ * restore modal, on the extension's own markup.
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 /** Modules */
@@ -33,7 +34,7 @@ const props = defineProps<{
 /**
  * Vue emits
  */
-const emit = defineEmits(['update:phrase', 'back', 'import'])
+const emit = defineEmits(['update:phrase'])
 /**
  * Vue state
  */
@@ -255,24 +256,6 @@ function onPhraseInput(event: Event): void {
     <p class="mt-auto font-mono text-xs leading-normal text-content-subtle">
       The phrase stays in this browser. No server sees it.
     </p>
-    <div class="flex gap-2 border-t border-border pb-3 pt-2.5">
-      <button
-        type="button"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-base font-medium text-content transition-colors hover:border-content-muted"
-        @click="emit('back')"
-      >
-        Back
-      </button>
-      <button
-        type="button"
-        data-testid="onboarding-import-submit"
-        :disabled="props.status !== 'ready'"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-base font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:bg-border disabled:text-content-subtle"
-        @click="emit('import')"
-      >
-        Import wallet
-      </button>
-    </div>
   </div>
 </template>
 <!--

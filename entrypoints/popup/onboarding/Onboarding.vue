@@ -1,13 +1,16 @@
 <script lang="ts" setup>
 /**
- * The onboarding flow (DEV-634): the six-step first run the mockup draws
- * at frames 6 to 12, replacing the first-run glance. The shell owns the
- * step strip, the caption, and every write: the wallet initializes from
- * the confirmed phrase (create) or the validated paste (import), the
- * backup flag is written on that confirmation, registration runs the one
- * opt-in path the Settings page uses, and the vote amount lands in the
- * settings store. An existing wallet never reaches this flow; the popup
- * shell decides that before mounting it.
+ * The onboarding flow (DEV-634, DEV-652): the six-step first run the
+ * mockup draws at frames 6 to 12, replacing the first-run glance. The
+ * shell owns the step strip, the caption, every write, and the pinned
+ * footer row (the mockup's `auto/1fr/auto` grid): each step's actions
+ * render in the footer, outside the scroll, so the buttons never scroll
+ * away. The wallet initializes from the confirmed phrase (create) or the
+ * validated paste (import), the backup flag is written on that
+ * confirmation, registration runs the one opt-in path the Settings page
+ * uses, and the vote amount lands in the settings store. An existing
+ * wallet never reaches this flow; the popup shell decides that before
+ * mounting it.
  */
 /** Vue components */
 import { computed, shallowRef } from 'vue'
@@ -32,8 +35,12 @@ import {
   WalletBuilder,
   WalletTools,
 } from '@/entrypoints/background/modules/wallet'
-import { openWorkspace } from '@/entrypoints/popup/open-workspace'
 import {
+  canOpenWorkspace,
+  openWorkspace,
+} from '@/entrypoints/popup/open-workspace'
+import {
+  confirmWordsMatch,
   evaluateImportPhrase,
   normalizedVoteAmount,
   pickConfirmPositions,
@@ -93,6 +100,12 @@ const storedVoteAmount = computed(
 )
 /** The six strip segments for the current screen */
 const strip = computed<StripState[]>(() => stepStrip(step.value))
+/** Whether the confirm step's answers match the phrase; the footer's gate */
+const confirmReady = computed(() =>
+  confirmWordsMatch(draftPhrase.value, confirmPositions.value, confirmAnswers.value),
+)
+/** Firefox keeps the popup only; the ready step's workspace action compiles out */
+const showWorkspace = canOpenWorkspace()
 /**
  * Functions
  */
@@ -269,7 +282,7 @@ async function openPanel(): Promise<void> {
   Vue template
 -->
 <template>
-  <div class="flex h-full min-h-0 grow flex-col">
+  <div class="grid h-full min-h-0 grow grid-rows-[auto_minmax(0,1fr)_auto]">
     <header
       class="flex shrink-0 items-center justify-between gap-2.5 border-b border-border px-3.5 py-3"
     >
@@ -288,7 +301,7 @@ async function openPanel(): Promise<void> {
       </span>
     </header>
     <main
-      class="hidden-scrollbar flex min-h-0 grow flex-col gap-2 overflow-y-auto px-3.5 py-3"
+      class="hidden-scrollbar flex min-h-0 flex-col gap-2 overflow-y-auto px-3.5 py-3"
     >
       <div class="grid grid-cols-6 gap-[3px]" aria-hidden="true">
         <span
@@ -321,8 +334,6 @@ async function openPanel(): Promise<void> {
         :wrote-down="wroteDown"
         @toggle-reveal="revealed = !revealed"
         @update:wroteDown="wroteDown = $event"
-        @back="step = 'welcome'"
-        @continue="beginConfirm"
       />
       <OnboardingImport
         v-else-if="step === 'import'"
@@ -330,8 +341,6 @@ async function openPanel(): Promise<void> {
         :status="importEvaluation.status"
         :error="importEvaluation.error"
         @update:phrase="importPhrase = $event"
-        @back="step = 'welcome'"
-        @import="completeImport"
       />
       <OnboardingConfirm
         v-else-if="step === 'confirm'"
@@ -339,32 +348,139 @@ async function openPanel(): Promise<void> {
         :positions="confirmPositions"
         :answers="confirmAnswers"
         @answer="answerConfirm"
-        @continue="completeConfirm"
       />
       <OnboardingRegister
         v-else-if="step === 'register'"
-        :registering="registering"
         :error="registerError"
-        @register="register"
-        @skip="skipRegistration"
       />
       <OnboardingVoteAmount
         v-else-if="step === 'voteAmount'"
         :amount="voteAmount"
-        :valid="voteAmountValid"
         @update:amount="voteAmount = $event"
-        @back="step = 'register'"
-        @continue="saveVoteAmount"
       />
       <OnboardingReady
         v-else
         :address="walletState?.address ?? ''"
         :vote-amount="storedVoteAmount"
         :registered="registered"
-        @done="done"
-        @open-workspace="openPanel"
       />
     </main>
+    <footer
+      data-testid="onboarding-footer"
+      class="border-t border-border px-3.5 pb-3 pt-2.5"
+    >
+      <p
+        v-if="step === 'welcome'"
+        data-testid="onboarding-welcome-price"
+        class="m-0 flex items-baseline justify-between gap-2.5 font-mono text-xs text-content-muted"
+      >
+        <span data-numeric>100 XPI per vote</span>
+      </p>
+      <div v-else-if="step === 'seed'" class="flex gap-2">
+        <button
+          type="button"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-[13px] font-medium text-content transition-colors hover:border-content-muted"
+          @click="step = 'welcome'"
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          data-testid="onboarding-seed-continue"
+          :disabled="!wroteDown"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-[16px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:bg-border disabled:text-content-subtle"
+          @click="beginConfirm"
+        >
+          Continue
+        </button>
+      </div>
+      <div v-else-if="step === 'import'" class="flex gap-2">
+        <button
+          type="button"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-[13px] font-medium text-content transition-colors hover:border-content-muted"
+          @click="step = 'welcome'"
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          data-testid="onboarding-import-submit"
+          :disabled="importEvaluation.status !== 'ready'"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-[16px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:bg-border disabled:text-content-subtle"
+          @click="completeImport"
+        >
+          Import wallet
+        </button>
+      </div>
+      <div v-else-if="step === 'confirm'" class="flex gap-2">
+        <button
+          type="button"
+          data-testid="onboarding-confirm-continue"
+          :disabled="!confirmReady"
+          class="inline-flex min-h-10 w-full flex-1 items-center justify-center rounded-md bg-primary px-3 text-[16px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:bg-border disabled:text-content-subtle"
+          @click="completeConfirm"
+        >
+          Continue
+        </button>
+      </div>
+      <div v-else-if="step === 'register'" class="flex gap-2">
+        <button
+          type="button"
+          data-testid="onboarding-register-skip"
+          :disabled="registering"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-[13px] font-medium text-content transition-colors hover:border-content-muted disabled:pointer-events-none disabled:opacity-50"
+          @click="skipRegistration"
+        >
+          Not now
+        </button>
+        <button
+          type="button"
+          data-testid="onboarding-register-submit"
+          :disabled="registering"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-[16px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-50"
+          @click="register"
+        >
+          {{ registering ? 'Registering...' : 'Register' }}
+        </button>
+      </div>
+      <div v-else-if="step === 'voteAmount'" class="flex gap-2">
+        <button
+          type="button"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-[13px] font-medium text-content transition-colors hover:border-content-muted"
+          @click="step = 'register'"
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          data-testid="onboarding-vote-continue"
+          :disabled="!voteAmountValid"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-[16px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:bg-border disabled:text-content-subtle"
+          @click="saveVoteAmount"
+        >
+          Continue
+        </button>
+      </div>
+      <div v-else class="flex gap-2">
+        <button
+          type="button"
+          data-testid="onboarding-ready-done"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-[13px] font-medium text-content transition-colors hover:border-content-muted"
+          @click="done"
+        >
+          Done
+        </button>
+        <button
+          v-if="showWorkspace"
+          type="button"
+          data-testid="onboarding-ready-workspace"
+          class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-[16px] font-medium text-on-primary transition-colors hover:bg-primary-hover"
+          @click="openPanel"
+        >
+          Open workspace
+        </button>
+      </div>
+    </footer>
   </div>
 </template>
 <!--

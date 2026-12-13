@@ -1,13 +1,12 @@
 <script lang="ts" setup>
 /**
  * The onboarding ready step (DEV-634, mockup frame 12): the summary card
- * with the address, the vote amount, and the registration outcome, plus
- * the two ways out. Done returns to the glance; Open workspace opens the
+ * with the address, the vote amount, and the registration outcome. The
+ * two ways out, Done and Open workspace, live in the shell's pinned
+ * footer (DEV-652): Done returns to the glance, Open workspace opens the
  * side panel where the browser has one.
  */
-/** Vue components */
 /** Modules */
-import { canOpenWorkspace } from '@/entrypoints/popup/open-workspace'
 import { shortenAddress } from '@/entrypoints/popup/glance'
 /**
  * Vue properties
@@ -20,15 +19,6 @@ const props = defineProps<{
   /** Whether the wallet registered with the Stewardship */
   registered: boolean
 }>()
-/**
- * Vue emits
- */
-const emit = defineEmits(['done', 'open-workspace'])
-/**
- * Constants
- */
-/** Firefox keeps the popup only; the workspace affordance compiles out */
-const showWorkspace = canOpenWorkspace()
 </script>
 <!--
   Vue template
@@ -77,25 +67,6 @@ const showWorkspace = canOpenWorkspace()
     <p class="mt-auto text-xs leading-snug text-content-muted">
       You can change the amount later in Curation.
     </p>
-    <div class="flex gap-2 border-t border-border pb-3 pt-2.5">
-      <button
-        type="button"
-        data-testid="onboarding-ready-done"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-base font-medium text-content transition-colors hover:border-content-muted"
-        @click="emit('done')"
-      >
-        Done
-      </button>
-      <button
-        v-if="showWorkspace"
-        type="button"
-        data-testid="onboarding-ready-workspace"
-        class="inline-flex min-h-10 flex-1 items-center justify-center rounded-md bg-primary px-3 text-base font-medium text-on-primary transition-colors hover:bg-primary-hover"
-        @click="emit('open-workspace')"
-      >
-        Open workspace
-      </button>
-    </div>
   </div>
 </template>
 <!--

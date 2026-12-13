@@ -3,7 +3,8 @@
  * The onboarding confirm step (DEV-634, mockup frame 09): three word
  * positions typed back from the copy the user wrote down. There is no
  * Back here; showing the phrase again would undo the proof. The parent
- * owns the answers and the gate; this step renders the fields and the
+ * owns the answers and the gate, and the shell's pinned footer owns the
+ * Continue action (DEV-652); this step renders the fields and the
  * per-field verdicts.
  */
 import { computed } from 'vue'
@@ -28,7 +29,7 @@ const props = defineProps<{
 /**
  * Vue emits
  */
-const emit = defineEmits(['answer', 'continue'])
+const emit = defineEmits(['answer'])
 /**
  * View computed properties
  */
@@ -89,17 +90,6 @@ function onAnswer(index: number, event: Event): void {
     <p class="mt-auto font-mono text-xs leading-normal text-content-subtle">
       There is no Back here: it would show the phrase again.
     </p>
-    <div class="flex gap-2 border-t border-border pb-3 pt-2.5">
-      <button
-        type="button"
-        data-testid="onboarding-confirm-continue"
-        :disabled="!verdicts.every(verdict => verdict === 'ok')"
-        class="inline-flex min-h-10 w-full flex-1 items-center justify-center rounded-md bg-primary px-3 text-base font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:bg-border disabled:text-content-subtle"
-        @click="emit('continue')"
-      >
-        Continue
-      </button>
-    </div>
   </div>
 </template>
 <!--

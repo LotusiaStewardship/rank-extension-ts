@@ -1,8 +1,9 @@
 <script lang="ts" setup>
 /**
  * The onboarding welcome step (DEV-634, mockup frame 06): the one-line
- * promise, the two paths as choice rows, and the footer price line. One
- * decision per screen; the choice is the screen.
+ * promise and the two paths as choice rows. The footer price line lives
+ * in the shell's pinned footer (DEV-652). One decision per screen; the
+ * choice is the screen.
  */
 /**
  * Vue emits
@@ -53,13 +54,6 @@ const emit = defineEmits(['create', 'import'])
           Bring in a phrase you already use.
         </span>
       </button>
-    </div>
-    <div class="mt-auto border-t border-border pb-3 pt-2.5">
-      <p
-        class="flex items-baseline justify-between gap-2.5 font-mono text-xs text-content-muted"
-      >
-        <span data-numeric>100 XPI per vote</span>
-      </p>
     </div>
   </div>
 </template>

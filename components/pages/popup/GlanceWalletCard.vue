@@ -1,14 +1,19 @@
 <script lang="ts" setup>
 /**
- * The glance wallet card (DEV-632). The balance is the only figure at
- * display size and it is set in the mono face; the address row carries a
- * copy affordance that always copies the full address, and the Receive
+ * The glance wallet card (DEV-632, DEV-652). The balance is the only
+ * figure at display size and it is set in the mono face at the mockup's
+ * figure treatment (weight 500, 1.05 leading, -0.03em tracking); the
+ * address row carries a copy affordance that always copies the full
+ * address and confirms it with the same visible polite status line the
+ * Wallet page uses, beside the button's own label swap; and the Receive
  * and Give buttons stay secondary so no viewport ever holds two solid
  * buttons for the same job. An empty wallet drops the buttons: the
  * footer offers Receive and Give instead.
  */
 /** Vue components */
 import { LCard } from '@lotusia/ui'
+/** Vue */
+import { computed, shallowRef } from 'vue'
 /** Modules */
 import { shortenAddress, toXpiFigure } from '@/entrypoints/popup/glance'
 /**
@@ -62,7 +67,7 @@ async function copyAddress(): Promise<void> {
     <p class="mt-[5px] flex items-baseline gap-1.5 whitespace-nowrap">
       <span
         data-numeric
-        class="font-mono text-4xl font-medium leading-none tracking-tight tabular-nums"
+        class="font-mono text-4xl font-medium leading-[1.05] tracking-[-0.03em] tabular-nums"
       >
         {{ toXpiFigure(props.totalBalance) }}
       </span>
@@ -93,6 +98,15 @@ async function copyAddress(): Promise<void> {
         </svg>
       </button>
     </div>
+    <p
+      v-if="copied"
+      data-testid="glance-address-copied"
+      class="mt-1 text-xs text-success"
+      role="status"
+      aria-live="polite"
+    >
+      Address copied.
+    </p>
     <div v-if="!props.empty" class="mt-[9px] grid grid-cols-2 gap-2">
       <button
         type="button"
