@@ -14,6 +14,7 @@
     "compile": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "verify": "vue-tsc --noEmit && vitest run",
     "postinstall": "wxt prepare"
   },
   "dependencies": {

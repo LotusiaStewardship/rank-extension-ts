@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.woff2 binary
+*.lock linguist-generated=true
+package-lock.json linguist-generated=true
