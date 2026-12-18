@@ -76,7 +76,14 @@ export const fetchGlanceStats = async (
     if (rejection instanceof TypeError) {
       throw rejection
     }
-    // authorizedFetch throws the 401 response Headers for the challenge round
+    // authorizedFetch throws the 401 response Headers for the challenge
+    // round; any other failure (non-2xx status, bad JSON) is a stats error
+    if (
+      !rejection ||
+      typeof (rejection as Headers).get !== 'function'
+    ) {
+      throw new StatsChallengeError('authorized stats request failed')
+    }
     const challenge = deps.parseChallenge(rejection as Headers)
     if (!challenge) {
       throw new StatsChallengeError(

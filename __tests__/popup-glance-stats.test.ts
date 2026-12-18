@@ -134,6 +134,16 @@ describe('fetchGlanceStats', () => {
     expect(calls).toHaveLength(2)
   })
 
+  it('fails as a stats error when authorizedFetch rejects with an API error', async () => {
+    const apiError = new Error('request failed with status 500')
+    const { deps, calls, parseChallenge } = makeDeps([
+      Promise.reject(apiError),
+    ])
+    await expect(fetchGlanceStats(deps)).rejects.toBeInstanceOf(StatsChallengeError)
+    expect(calls).toHaveLength(1)
+    expect(parseChallenge).not.toHaveBeenCalled()
+  })
+
   it('passes a network failure through untouched as the offline signal', async () => {
     const networkError = new TypeError('fetch failed')
     const { deps, parseChallenge } = makeDeps([Promise.reject(networkError)])

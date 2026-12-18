@@ -50,6 +50,7 @@ import {
   castFailureReason,
   countsFromRanking,
   excerptFromText,
+  readRankApiResponse,
   stripAnchorForArticle,
   stripStateFromInputs,
   voteDirectionForStrip,
@@ -142,23 +143,7 @@ type IndexedPostRanking = IndexedProfileRanking & {
 }
 /** */
 type RankAPIResult = IndexedProfileRanking | IndexedPostRanking
-/** */
-type RankAPIErrorResult = {
-  error: string
-  params: Partial<IndexedProfileRanking>
-}
 type StateKey = 'postIdBusy' | 'postUpdateTimeout' | 'postUpdateInterval'
-/** Complete neutral fallback for when the RANK API cannot be reached at all */
-const DEFAULT_RANKING: IndexedProfileRanking = {
-  platform: 'twitter',
-  profileId: '',
-  ranking: '0',
-  satsPositive: '0',
-  satsNegative: '0',
-  votesPositive: 0,
-  votesNegative: 0,
-  profileMeta: null,
-}
 /** Id of the `<style>` element carrying the host-page effects stylesheet in `document.head` */
 const HOST_EFFECTS_STYLE_ID = 'lotusia-rank-host-effects'
 /** Bounded wait for a page root before the content script gives up attaching */
@@ -1047,16 +1032,12 @@ export default defineContentScript({
 
       try {
         const result = await fetch(apiPath)
-        const json = (await result.json()) as RankAPIResult | RankAPIErrorResult
-        if ('error' in json) {
-          throw new Error(json.error)
-        }
-        return json
+        return await readRankApiResponse<RankAPIResult>(result)
       } catch (e) {
         console.error('[rank] fetchRankApiData', e)
-        // No ranking data found, so profile/post is a neutral rank
-        // Backend API should return this by default; catch just in case
-        return DEFAULT_RANKING
+        // An error is not a neutral ranking: rethrow so callers keep the
+        // prior cached value instead of caching a fabricated zero
+        throw e
       }
     }
     /**
@@ -1064,15 +1045,22 @@ export default defineContentScript({
      * @param profileId - The profile ID to update
      * @param data - Optional profile rank data from a post update, otherwise fetch from API
      * @param saveProfileMeta - Save updated profile metadata when available
-     * @returns The updated cached profile data
+     * @returns The updated cached profile data, or the prior cached profile on a failed fetch
      */
     async function updateCachedProfile(
       profileId: string,
       data?: IndexedProfileRanking,
       saveProfileMeta?: boolean,
-    ): Promise<CachedProfile> {
+    ): Promise<CachedProfile | null> {
       // Use provided profile rank data from a post update, otherwise fetch from API
-      data ||= await fetchRankApiData(profileId)
+      if (!data) {
+        try {
+          data = await fetchRankApiData(profileId)
+        } catch {
+          // keep the prior cached profile on a failed fetch
+          return PROFILE_CACHE.get(profileId) ?? null
+        }
+      }
       // set up profile cache data
       const ranking = BigInt(data.ranking)
       const profileData: CachedProfile = {
@@ -1142,6 +1130,7 @@ export default defineContentScript({
           )
         }
       } catch (e) {
+        // keep the prior cached post on an error; never cache a neutral fallback
         console.warn('[rank] failed to update cached post', postId, e)
       }
       // return the cached post for additional processing, when one landed
