@@ -96,6 +96,69 @@ describe('voteLedgerStore', () => {
     expect(recorded).toHaveLength(1)
   })
 
+  it('replaces a same-direction re-cast with a different amount in place', async () => {
+    storedValues.clear()
+    const first = entry({ amountSats: 10_000_000 })
+    await voteLedgerStore.appendEntry(first)
+    const reCast = entry({
+      amountSats: 50_000_000,
+      timestamp: '2026-12-13T09:30:00.000Z',
+      txid: 'bb'.repeat(32),
+    })
+    expect(await voteLedgerStore.appendEntry(reCast)).toBe(true)
+    const recorded = await voteLedgerStore.getEntries()
+    expect(recorded).toEqual([reCast])
+    expect(recorded).toHaveLength(1)
+  })
+
+  it('treats a recorded txid as a no-op even when it names another post', async () => {
+    storedValues.clear()
+    const vote = entry()
+    await voteLedgerStore.appendEntry(vote)
+    const repeated = entry({
+      postId: 'post-2',
+      targetExcerpt: 'a different post',
+      txid: vote.txid,
+    })
+    expect(await voteLedgerStore.appendEntry(repeated)).toBe(false)
+    expect(await voteLedgerStore.getEntries()).toEqual([vote])
+  })
+
+  it('keeps exactly one entry per postId across appends and repeated re-casts', async () => {
+    storedValues.clear()
+    await voteLedgerStore.appendEntry(entry({ txid: 'aa'.repeat(32) }))
+    await voteLedgerStore.appendEntry(
+      entry({ postId: 'post-2', txid: 'bb'.repeat(32) }),
+    )
+    await voteLedgerStore.appendEntry(
+      entry({
+        direction: 'negative',
+        amountSats: 20_000_000,
+        timestamp: '2026-12-13T09:30:00.000Z',
+        txid: 'cc'.repeat(32),
+      }),
+    )
+    const latest = entry({
+      direction: 'positive',
+      amountSats: 30_000_000,
+      timestamp: '2026-12-13T10:00:00.000Z',
+      txid: 'dd'.repeat(32),
+    })
+    expect(await voteLedgerStore.appendEntry(latest)).toBe(true)
+    const ledger = await voteLedgerStore.getEntries()
+    expect(ledger).toEqual([
+      latest,
+      entry({ postId: 'post-2', txid: 'bb'.repeat(32) }),
+    ])
+    expect(ledger.map(recorded => recorded.postId)).toEqual([
+      'post-1',
+      'post-2',
+    ])
+    expect(new Set(ledger.map(recorded => recorded.postId)).size).toBe(
+      ledger.length,
+    )
+  })
+
   it('keeps a merged entry in its cast position among other posts', async () => {
     storedValues.clear()
     await voteLedgerStore.appendEntry(entry({ txid: 'aa'.repeat(32) }))

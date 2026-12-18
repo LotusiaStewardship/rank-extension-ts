@@ -38,7 +38,7 @@ import {
 import {
   aggregateLine,
   formatDateLong,
-  formatDateShort,
+  formatDateShortWithTime,
   formatXPI,
   percentPositive,
 } from './panel-format'
@@ -126,7 +126,7 @@ const rows = computed(() =>
       /** The voted post's page on X, addressed by id so no handle is needed */
       postUrl: `https://x.com/i/web/status/${entry.postId}`,
       amount: formatXPI(entry.amountSats),
-      date: formatDateShort(entry.timestamp),
+      date: formatDateShortWithTime(entry.timestamp),
       /** Undefined while the aggregate never loaded; zero counts render their own line */
       aggregateLoaded: aggregate !== undefined,
       line: aggregate
@@ -470,7 +470,11 @@ watch(
               {{ row.verb }}
             </span>
             <span data-numeric class="text-xs text-content">{{ row.amount }} XPI</span>
-            <span data-numeric class="ml-auto text-xs text-content-subtle">{{ row.date }}</span>
+            <span
+              data-numeric
+              data-testid="ledger-row-date"
+              class="ml-auto whitespace-nowrap text-xs text-content-subtle"
+            >{{ row.date }}</span>
           </div>
           <!-- The excerpt and handle are the row's link to the post on X:
                quiet at rest, underlined on hover and keyboard focus -->

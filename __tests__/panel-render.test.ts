@@ -49,7 +49,12 @@ import WalletPage from '@/components/pages/panel/WalletPage.vue'
 import CurationPage from '@/components/pages/panel/CurationPage.vue'
 import SettingsPage from '@/components/pages/panel/SettingsPage.vue'
 import { PANEL_MIGRATION_GATE_COPY } from '@/components/pages/panel/panel-migration-gate'
-import { aggregateLine, shortAddress } from '@/components/pages/panel/panel-format'
+import {
+  aggregateLine,
+  formatDateShort,
+  formatDateShortWithTime,
+  shortAddress,
+} from '@/components/pages/panel/panel-format'
 
 /** A twelve-word phrase the mocked wallet module accepts */
 const VALID_PHRASE =
@@ -593,7 +598,62 @@ describe('OverviewPage renders ready', () => {
     )
     expect(urls.some(url => url.includes('/twitter/wren/post-1'))).toBe(true)
     expect(urls.some(url => url.includes('/twitter/wren/post-2'))).toBe(true)
+    // One row per postId, each linking to its own post
+    const links = Array.from(
+      el.querySelectorAll<HTMLAnchorElement>('[data-testid="ledger-row-link"]'),
+    )
+    expect(links).toHaveLength(2)
+    expect(links.map(link => link.getAttribute('href'))).toEqual([
+      'https://x.com/i/web/status/post-2',
+      'https://x.com/i/web/status/post-1',
+    ])
     expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('disambiguates same-day rows with the vote time of day', async () => {
+    // Two distinct posts by one author cast on the same day: the row date
+    // carries the vote time so the near-identical rows read apart at a glance
+    const firstTime = new Date(2026, 11, 12, 14, 41)
+    const secondTime = new Date(2026, 11, 12, 17, 5)
+    stubFetch([
+      fetchOk({ votesPositive: 3, votesNegative: 0 }),
+      fetchOk({ votesPositive: 3, votesNegative: 0 }),
+    ])
+    const el = await mountPage(
+      OverviewPage,
+      shellProvides([
+        entry({
+          postId: 'post-1',
+          profileId: 'mitsuhiko',
+          targetExcerpt: 'The same words, ending with a period.',
+          timestamp: firstTime.toISOString(),
+          txid: 'aa'.repeat(32),
+        }),
+        entry({
+          postId: 'post-2',
+          profileId: 'mitsuhiko',
+          targetExcerpt: 'The same words, ending with a question mark?',
+          timestamp: secondTime.toISOString(),
+          txid: 'bb'.repeat(32),
+        }),
+      ]),
+    )
+    await vi.waitFor(() => {
+      expect(el.querySelectorAll('[data-testid="ledger-row"]')).toHaveLength(2)
+    })
+    const dates = Array.from(
+      el.querySelectorAll('[data-testid="ledger-row-date"]'),
+    ).map(date => date.textContent!.trim())
+    // Newest first, each row carrying its own vote time; the local Date
+    // construction keeps the exact clock text timezone-proof
+    expect(dates).toEqual([
+      formatDateShortWithTime(secondTime.toISOString()),
+      formatDateShortWithTime(firstTime.toISOString()),
+    ])
+    expect(dates).toEqual(['Dec 12, 5:05 PM', 'Dec 12, 2:41 PM'])
+    expect(dates[0]).not.toBe(dates[1])
+    expect(el.textContent).not.toContain('\u2014')
+    expect(el.textContent).not.toContain('\u2013')
   })
 })
 
@@ -1679,6 +1739,23 @@ describe('panel-format aggregate referent', () => {
     ]) {
       expect(line).not.toContain('\u2014')
       expect(line).not.toContain('\u2013')
+    }
+  })
+})
+
+describe('panel-format row date', () => {
+  it('formats a row timestamp with the vote time of day in US locale', () => {
+    const iso = new Date(2026, 11, 12, 14, 41).toISOString()
+    expect(formatDateShortWithTime(iso)).toBe('Dec 12, 2:41 PM')
+    expect(formatDateShortWithTime('not a date')).toBe('')
+    // The short date formatter keeps its date-only contract
+    expect(formatDateShort(iso)).toBe('Dec 12')
+    for (const formatted of [
+      formatDateShort(iso),
+      formatDateShortWithTime(iso),
+    ]) {
+      expect(formatted).not.toContain('\u2014')
+      expect(formatted).not.toContain('\u2013')
     }
   })
 })

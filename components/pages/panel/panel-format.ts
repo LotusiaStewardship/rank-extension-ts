@@ -56,6 +56,26 @@ export function formatDateShort(iso: string): string {
 }
 
 /**
+ * Format an ISO timestamp as the short date and vote time the ledger rows
+ * carry, so two posts from the same day read apart at a glance: "Dec 12,
+ * 2:41 PM".
+ * @param iso - The ISO 8601 timestamp
+ * @returns {string} "Dec 12, 2:41 PM" style, or an empty string when the timestamp is unusable
+ */
+export function formatDateShortWithTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return ''
+  }
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+/**
  * Format an ISO timestamp as the long date the Member since tile carries.
  * @param iso - The ISO 8601 timestamp
  * @returns {string} "Dec 12, 2026" style, or an empty string when the timestamp is unusable
