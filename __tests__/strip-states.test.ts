@@ -54,6 +54,7 @@ function restInputs(overrides: Partial<StripInputs> = {}): StripInputs {
   return {
     mode: 'app',
     walletReady: true,
+    migrationCompleted: true,
     spendableSats: '500000000',
     voteAmountSats: '100000000',
     voted: null,
@@ -154,6 +155,19 @@ describe('stripStateFromInputs (the state the strip renders)', () => {
   it('renders no-wallet before the balance gate', () => {
     expect(
       stripStateFromInputs(restInputs({ walletReady: false })),
+    ).toEqual({ kind: 'no-wallet' })
+  })
+
+  it('offers no vote actions until the migration marker lands', () => {
+    const pending = stripStateFromInputs(
+      restInputs({ migrationCompleted: false }),
+    )
+    expect(pending).toEqual({ kind: 'no-wallet' })
+    expect(controlStateFromStrip(pending)).toBe('locked')
+    expect(
+      stripStateFromInputs(
+        restInputs({ migrationCompleted: false, voted: 'endorse', counts: TALLY }),
+      ),
     ).toEqual({ kind: 'no-wallet' })
   })
 

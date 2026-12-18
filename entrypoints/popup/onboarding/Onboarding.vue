@@ -26,6 +26,7 @@ import type { UIWalletState } from '@/entrypoints/background/stores/wallet'
 /** Modules */
 import { instanceStore } from '@/entrypoints/background/stores/instance'
 import { walletStore } from '@/entrypoints/background/stores/wallet'
+import { migrationStore } from '@/entrypoints/background/stores/migration'
 import { settingsStore } from '@/entrypoints/background/stores/settings'
 import {
   instanceMessaging,
@@ -53,6 +54,13 @@ import {
   type StripState,
 } from './state'
 /**
+ * Vue properties
+ */
+const props = defineProps<{
+  /** The step the flow opens on; the migration failure path opens import */
+  initialStep?: OnboardingStep
+}>()
+/**
  * Vue emits
  */
 const emit = defineEmits(['complete'])
@@ -60,7 +68,7 @@ const emit = defineEmits(['complete'])
  * Vue refs
  */
 /** The screen the flow is on */
-const step = shallowRef<OnboardingStep>('welcome')
+const step = shallowRef<OnboardingStep>(props.initialStep ?? 'welcome')
 /** The generated phrase on the create path */
 const draftPhrase = shallowRef('')
 /** Whether the seed grid shows the words */
@@ -264,8 +272,17 @@ async function saveVoteAmount(): Promise<void> {
   }
   step.value = 'ready'
 }
-/** Finish the flow; the popup shell takes over with the glance */
-function done(): void {
+/**
+ * Finish the flow; the popup shell takes over with the glance. Fresh
+ * onboarding completion writes the migration marker too, so the gate
+ * never re-fires on a wallet created here.
+ */
+async function done(): Promise<void> {
+  try {
+    await migrationStore.setCompleted(true)
+  } catch (e) {
+    console.error('onboarding: the migration marker could not be written', e)
+  }
   emit('complete')
 }
 /** Open the workspace panel, then finish the flow */
@@ -275,7 +292,7 @@ async function openPanel(): Promise<void> {
   } catch (e) {
     console.error('failed to open the workspace panel', e)
   }
-  done()
+  await done()
 }
 </script>
 <!--

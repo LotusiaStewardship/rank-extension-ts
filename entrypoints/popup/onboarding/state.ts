@@ -21,6 +21,7 @@
 import { english } from 'xpi-ts/lib/bitcore/mnemonic/words/english'
 import { WALLET_BIP39_MIN_WORDS, WALLET_BIP39_MAX_WORDS } from '@/utils/constants'
 import { WalletBuilder } from '@/entrypoints/background/modules/wallet'
+import { isV1MigrationPending } from '@/entrypoints/background/modules/migration'
 import { isValidVoteAmountXPI } from '@/components/settings/panel-validation'
 
 /**
@@ -134,16 +135,28 @@ export const stepStrip = (step: OnboardingStep): StripState[] => {
   })
 }
 
+/** The three surfaces the popup shell can open on */
+export type StartSurface = 'wallet' | 'onboarding' | 'migration'
+
 /**
- * Which surface the popup opens on: an existing wallet goes straight to
+ * Which surface the popup opens on: an upgraded v1 wallet (seed phrase
+ * present, migration marker absent) opens on the migration gate before
+ * anything else; a migrated or fresh wallet with a seed goes straight to
  * the glance (its backup reminder covers an unconfirmed backup); a first
  * run enters the onboarding flow
  * @param hasSeedPhrase - Whether a wallet seed is already stored
- * @returns {'wallet' | 'onboarding'} The surface to render
+ * @param migrationCompleted - Whether the migration marker is set
+ * @returns {StartSurface} The surface to render
  */
 export const resolveStartSurface = (
   hasSeedPhrase: boolean,
-): 'wallet' | 'onboarding' => (hasSeedPhrase ? 'wallet' : 'onboarding')
+  migrationCompleted: boolean,
+): StartSurface => {
+  if (isV1MigrationPending(hasSeedPhrase, migrationCompleted)) {
+    return 'migration'
+  }
+  return hasSeedPhrase ? 'wallet' : 'onboarding'
+}
 
 /**
  * Split a phrase into its words, tolerating the whitespace a pasted or

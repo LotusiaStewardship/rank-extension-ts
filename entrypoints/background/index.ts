@@ -8,6 +8,8 @@ import {
   type ExtensionInstance,
 } from '@/entrypoints/background/stores'
 import { voteLedgerStore } from '@/entrypoints/background/stores/vote-ledger'
+import { migrationStore } from '@/entrypoints/background/stores/migration'
+import { migrationLifecycleAction } from '@/entrypoints/background/modules/migration'
 import {
   instanceMessaging,
   walletMessaging,
@@ -30,6 +32,19 @@ export default defineBackground({
      * sees wallet state.
      */
     registerDashboardProtocol()
+    /**
+     * The v1-to-v2 migration detection (DEV-670): on install the fresh
+     * state has no v1 wallet, an update may carry one, and every browser
+     * start re-checks the stored seed phrase against the marker.
+     */
+    browser.runtime.onInstalled.addListener(({ reason }) => {
+      if (reason === 'install' || reason === 'update') {
+        void runMigrationDetection(reason)
+      }
+    })
+    browser.runtime.onStartup.addListener(() => {
+      void runMigrationDetection('startup')
+    })
     /**
      *
      *  Register Event Handlers
@@ -170,6 +185,9 @@ export default defineBackground({
         const { platform, profileId, sentiment, postId } = data.ranks[0]!
         try {
           validateMessageSender(sender.id)
+          if (await migrationStore.needsMigration()) {
+            throw new Error('The wallet migration must finish before voting.')
+          }
           const txid = (await walletManager.handlePopupSubmitRankVote(
             data,
           )) as string
@@ -249,6 +267,39 @@ export default defineBackground({
      *  Function Definitions
      *
      */
+    /**
+     * Run the migration detection for one lifecycle event: v1 presence is
+     * a non-empty seed phrase with the marker absent. A fresh install or a
+     * walletless state records the marker so the gate never fires there; a
+     * v1 wallet leaves the marker absent so the gate stays armed.
+     * @param trigger The lifecycle event that ran the detection
+     */
+    async function runMigrationDetection(
+      trigger: 'install' | 'update' | 'startup',
+    ): Promise<void> {
+      try {
+        const hasSeedPhrase = await walletStore.hasSeedPhrase()
+        const migrationCompleted = await migrationStore.getCompleted()
+        const action = migrationLifecycleAction(
+          hasSeedPhrase,
+          migrationCompleted,
+        )
+        if (action === 'pending') {
+          console.log(
+            `[rank] v1 wallet detected (${trigger}); migration gate armed`,
+          )
+          return
+        }
+        if (action === 'mark-completed') {
+          await migrationStore.setCompleted(true)
+          console.log(
+            `[rank] no v1 wallet present (${trigger}); migration recorded complete`,
+          )
+        }
+      } catch (e) {
+        console.error(`[rank] migration detection failed (${trigger})`, e)
+      }
+    }
     /**
      * Validate if this extension requests background service-worker action
      * @param senderId The ID of the message sender, usually extension ID

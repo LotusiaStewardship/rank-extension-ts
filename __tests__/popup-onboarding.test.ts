@@ -97,12 +97,17 @@ describe('step numbering', () => {
 })
 
 describe('resolveStartSurface', () => {
-  it('opens an existing wallet straight on the glance', () => {
-    expect(resolveStartSurface(true)).toBe('wallet')
+  it('opens a migrated or existing wallet straight on the glance', () => {
+    expect(resolveStartSurface(true, true)).toBe('wallet')
   })
 
   it('opens a first run on the onboarding flow', () => {
-    expect(resolveStartSurface(false)).toBe('onboarding')
+    expect(resolveStartSurface(false, false)).toBe('onboarding')
+    expect(resolveStartSurface(false, true)).toBe('onboarding')
+  })
+
+  it('opens an upgraded v1 wallet on the migration gate', () => {
+    expect(resolveStartSurface(true, false)).toBe('migration')
   })
 })
 

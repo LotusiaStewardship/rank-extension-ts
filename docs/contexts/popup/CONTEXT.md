@@ -1,6 +1,6 @@
 # popup context contract
 
-Last updated: 2026-12-15
+Last updated: 2026-12-17
 
 ## Responsibility
 
@@ -15,6 +15,7 @@ Owns the extension popup UI and the user settings contract. It presents wallet s
 ## Invariants
 
 - The popup starts at 380 by 600 pixels on desktop and uses the extension view dimensions on mobile. `App.vue` provides `isDarkMode` and `strokeColor` to the component tree.
+- The start surface is one of three: an upgraded v1 wallet (non-empty `local:wallet:seedPhrase` with `local:migration:completed` absent) opens the migration gate before onboarding or the glance; a marked wallet opens the glance; a walletless first run opens onboarding. Continue on the gate writes the marker only, never `popup:initializeWallet`, and opens the glance with the backup flag still false and the v1 keys in place; a failed write leaves the gate with Retry and the recovery phrase import path. Fresh onboarding completion writes the marker too.
 - `Main.vue` initializes the wallet by restoring a supplied seed phrase, loading an existing wallet, or generating a new BIP39 mnemonic when none exists. It then loops until `popup:needsUtxoConsolidation` is false, calling `popup:defragWallet`, before showing the pages.
 - The layout watches the wallet balance storage item and treats the wallet as initialized only when address, balance, and script payload are present and no consolidation is pending.
 - Settings write `Setting` objects to `local:settings:*` items. Defaults are `voteAmount` 100 XPI, `autoBlurPosts` true, `autoHideProfiles` true, `autoHideThreshold` -5000 XPI, `autoHidePositiveVoteToggle` true, `autoHidePositiveVoteThreshold` 50, and `autoHideIfDownvoted` true. Vote amount validation requires at least 1 XPI.

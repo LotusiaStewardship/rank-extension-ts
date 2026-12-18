@@ -74,6 +74,8 @@ export type StripInputs = {
   mode: SurfaceMode
   /** True when the content script holds a wallet script payload */
   walletReady: boolean
+  /** True once the v1-to-v2 migration marker has landed */
+  migrationCompleted: boolean
   /** The wallet's spendable balance, in satoshis */
   spendableSats: string
   /** The configured vote amount, in satoshis */
@@ -93,7 +95,9 @@ export type StripInputs = {
  * surface is read-only above all; a cast in flight is shown above a prior
  * failure; a failure is shown above the wallet states (a failure implies a
  * cast was attempted, which implies the wallet was ready); the wallet and
- * balance gates follow; a persisted vote always renders revealed.
+ * migration gates follow (no vote actions until the wallet is initialized
+ * and the marker has landed); the balance gate follows; a persisted vote
+ * always renders revealed.
  * @param inputs The snapshot to map
  * @returns The state the strip renders
  */
@@ -111,7 +115,7 @@ export function stripStateFromInputs(inputs: StripInputs): StripState {
       reveal: revealFromInputs(inputs),
     }
   }
-  if (!inputs.walletReady) {
+  if (!inputs.walletReady || !inputs.migrationCompleted) {
     return { kind: 'no-wallet' }
   }
   if (isBalanceInsufficient(inputs.spendableSats, inputs.voteAmountSats)) {

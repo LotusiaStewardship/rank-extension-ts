@@ -30,6 +30,7 @@ const instanceSend = vi.hoisted(() => vi.fn())
 /** The mocked stores' mutable side */
 const testStore = vi.hoisted(() => ({
   setBackupConfirmed: vi.fn(async () => undefined),
+  setMigrationCompleted: vi.fn(async () => undefined),
   voteAmount: '100',
 }))
 
@@ -43,6 +44,12 @@ vi.mock('@/entrypoints/background/stores/wallet', () => ({
     hasSeedPhrase: vi.fn(async () => false),
     setBackupConfirmed: testStore.setBackupConfirmed,
     balanceStorageItem: { watch: vi.fn(() => vi.fn()) },
+  },
+}))
+
+vi.mock('@/entrypoints/background/stores/migration', () => ({
+  migrationStore: {
+    setCompleted: testStore.setMigrationCompleted,
   },
 }))
 
@@ -85,15 +92,20 @@ function walletStateFor(address: string): UIWalletState {
  * Mount the flow inside a host that records the flow's completion. The
  * host is what a popup shell is to the flow: the listener for complete.
  */
-function mountOnboarding(): { root: HTMLElement; completed: () => number } {
+function mountOnboarding(
+  props: Record<string, unknown> = {},
+): { root: HTMLElement; completed: () => number } {
   const root = document.createElement('div')
   document.body.appendChild(root)
   let completions = 0
   const app = createApp({
     render: () =>
-      h(Onboarding, { onComplete: () => {
-        completions += 1
-      } }),
+      h(Onboarding, {
+        ...props,
+        onComplete: () => {
+          completions += 1
+        },
+      }),
   })
   app.mount(root)
   return { root, completed: () => completions }
@@ -288,6 +300,8 @@ describe('the onboarding create path', () => {
 
     await click(root, 'onboarding-ready-done')
     expect(completed()).toBe(1)
+    // fresh onboarding completion writes the migration marker too
+    expect(testStore.setMigrationCompleted).toHaveBeenCalledWith(true)
   })
 
   it('keeps the flow open with a quiet line when the wallet does not initialize', async () => {
@@ -427,6 +441,16 @@ describe('the onboarding import path', () => {
     expect(testStore.voteAmount).toBe('100')
     await click(root, 'onboarding-ready-done')
     expect(completed()).toBe(1)
+    expect(testStore.setMigrationCompleted).toHaveBeenCalledWith(true)
+  })
+
+  it('opens directly on the import step for the migration failure path', async () => {
+    const { root } = mountOnboarding({ initialStep: 'import' })
+    expect(caption(root)).toBe('Step 2 of 6 · Import')
+    expect(
+      root.querySelector('[data-testid="onboarding-import-word-0"]'),
+    ).toBeTruthy()
+    expect(testStore.setMigrationCompleted).not.toHaveBeenCalled()
   })
 
   it('keeps the paste path for a 24 word v1 phrase', async () => {

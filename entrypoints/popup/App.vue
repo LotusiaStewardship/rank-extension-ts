@@ -18,14 +18,18 @@ import ReceivePage from '@/components/pages/popup/ReceivePage.vue'
 import GivePage from '@/components/pages/popup/GivePage.vue'
 import LoadingSpinnerMessage from '@/components/LoadingSpinnerMessage.vue'
 import Onboarding from './onboarding/Onboarding.vue'
+import Migration from './migration/Migration.vue'
 /** Types */
 import type {
   UIWalletState,
   WalletBalance,
 } from '@/entrypoints/background/stores/wallet'
+import type { MigrationSummary } from '@/entrypoints/background/modules/migration'
+import type { OnboardingStep } from './onboarding/state'
 /** Modules */
 import { walletMessaging } from '@/entrypoints/background/messaging'
 import { walletStore } from '@/entrypoints/background/stores/wallet'
+import { migrationStore } from '@/entrypoints/background/stores/migration'
 import { settingsStore } from '@/entrypoints/background/stores/settings'
 import { resolveStartSurface } from './onboarding/state'
 import { isWalletEmpty } from './glance'
@@ -56,8 +60,18 @@ const walletScriptPayload = shallowRef('')
 const loadingMessage = shallowRef('Initializing...')
 /** Which surface the body shows */
 const activePage = shallowRef<Page>('glance')
+/** Whether an upgraded v1 wallet opens on the migration gate */
+const showMigration = shallowRef(false)
+/** The read-only v1 values the migration gate summarizes */
+const migrationSummary = shallowRef<MigrationSummary>({
+  address: '',
+  totalBalance: '0',
+  registered: false,
+})
 /** Whether the first run opens on the onboarding flow */
 const showOnboarding = shallowRef(false)
+/** The step onboarding opens on; the migration failure import path uses import */
+const onboardingStartStep = shallowRef<OnboardingStep>('welcome')
 /** The configured vote price, in XPI, for the footer price line */
 const votePrice = shallowRef('100')
 /**
@@ -111,14 +125,25 @@ onMounted(async () => {
  * Functions
  */
 /**
- * Decide which surface the popup opens on: a wallet with a seed goes
- * straight to the glance (its backup reminder covers an unconfirmed
- * backup); a first run enters the onboarding flow and no wallet is
- * generated behind the user's back.
+ * Decide which surface the popup opens on: an upgraded v1 wallet (seed
+ * phrase present, migration marker absent) opens on the migration gate
+ * before anything else; a migrated wallet with a seed goes straight to
+ * the glance (its backup reminder covers an unconfirmed backup); a first
+ * run enters the onboarding flow and no wallet is generated behind the
+ * user's back.
  */
 async function startSurface(): Promise<void> {
-  const hasSeedPhrase = await walletStore.hasSeedPhrase()
-  if (resolveStartSurface(hasSeedPhrase) === 'onboarding') {
+  const [hasSeedPhrase, migrationCompleted] = await Promise.all([
+    walletStore.hasSeedPhrase(),
+    migrationStore.getCompleted(),
+  ])
+  const surface = resolveStartSurface(hasSeedPhrase, migrationCompleted)
+  if (surface === 'migration') {
+    migrationSummary.value = await migrationStore.getSummary()
+    showMigration.value = true
+    return
+  }
+  if (surface === 'onboarding') {
     showOnboarding.value = true
     return
   }
@@ -164,6 +189,26 @@ async function getWalletState(
   return await sendMessage('popup:loadWalletState', undefined)
 }
 /**
+ * The migration gate finished: clear it and open the glance directly.
+ * The marker was already written by the gate; the wallet is loaded from
+ * the v1 keys in place, never re-initialized from a phrase, and the
+ * backup flag stays false so the glance's reminder nudges.
+ */
+async function completeMigration(): Promise<void> {
+  showMigration.value = false
+  await initialize()
+}
+/**
+ * The migration failed and the user chose the recovery phrase path:
+ * leave the gate and open the import step directly. The v1 keys were
+ * never touched, so that path stays available.
+ */
+function startMigrationImport(): void {
+  showMigration.value = false
+  onboardingStartStep.value = 'import'
+  showOnboarding.value = true
+}
+/**
  * The onboarding flow finished: swap to the glance surface and load the
  * wallet the flow just created.
  */
@@ -181,7 +226,17 @@ function openWorkspaceFromPopup(): void {
 
 <template>
   <LApp class="popup-container w-full h-full">
-    <Onboarding v-if="showOnboarding" @complete="completeOnboarding" />
+    <Migration
+      v-if="showMigration"
+      :summary="migrationSummary"
+      @complete="completeMigration"
+      @import="startMigrationImport"
+    />
+    <Onboarding
+      v-else-if="showOnboarding"
+      :initial-step="onboardingStartStep"
+      @complete="completeOnboarding"
+    />
     <template v-else>
       <GlanceHeader :total-balance="walletBalance.total" />
       <main class="hidden-scrollbar min-h-0 grow overflow-y-auto px-3 py-3">

@@ -30,6 +30,7 @@ import { instanceStore } from '@/entrypoints/background/stores'
 import { walletMessaging } from '@/entrypoints/background/messaging'
 import type { WalletBalance } from '@/entrypoints/background/stores/wallet'
 import { walletStore } from '@/entrypoints/background/stores/wallet'
+import { migrationStore } from '@/entrypoints/background/stores/migration'
 import { settingsStore } from '@/entrypoints/background/stores/settings'
 import {
   VOTE_LEDGER_STORAGE_KEY,
@@ -240,6 +241,12 @@ export default defineContentScript({
     }
     let SCRIPT_PAYLOAD = (await walletStore.getScriptPayload()) as string
     console.log('[rank] our wallet ID for API requests:', SCRIPT_PAYLOAD)
+    /**
+     * Whether the v1-to-v2 migration marker has landed. Votes gate on the
+     * same condition as the popup: an initialized wallet and the marker
+     * (DEV-670); a v1 upgrade stays locked until Continue writes it.
+     */
+    let MIGRATION_COMPLETED = await migrationStore.getCompleted()
     /** The wallet's spendable balance, in satoshis, as last reported */
     let BALANCE_SPENDABLE = (
       (await walletStore.balanceStorageItem.getValue()) as WalletBalance
@@ -346,6 +353,11 @@ export default defineContentScript({
     walletStore.balanceStorageItem.watch(async balance => {
       BALANCE_SPENDABLE = (balance as WalletBalance).spendable
       // a balance crossing the vote amount changes the insufficient state
+      refreshAllStrips()
+    })
+    migrationStore.completedStorageItem.watch(async completed => {
+      MIGRATION_COMPLETED = completed === true
+      // the marker landing unlocks every strip; its absence keeps them gated
       refreshAllStrips()
     })
     settingsStore.voteAmountStorageItem.watch(async setting => {
@@ -825,6 +837,7 @@ export default defineContentScript({
       island.state = stripStateFromInputs({
         mode,
         walletReady: SCRIPT_PAYLOAD !== '',
+        migrationCompleted: MIGRATION_COMPLETED,
         spendableSats: BALANCE_SPENDABLE,
         voteAmountSats: SETTINGS.voteAmount,
         voted: voteDirectionForStrip(
@@ -902,6 +915,12 @@ export default defineContentScript({
       direction: VoteDirection,
       island: StripIslandState,
     ): Promise<void> {
+      // A vote action stays closed until the wallet is initialized and the
+      // migration marker lands (DEV-670); the locked strip already refuses,
+      // this is the handler's own gate.
+      if (!SCRIPT_PAYLOAD || !MIGRATION_COMPLETED) {
+        return
+      }
       // The recorded vote reads the same way the strip derives it (DEV-659):
       // the ledger first, so a second press on the recorded direction stays
       // a no-op even while the backend postMeta is still stale

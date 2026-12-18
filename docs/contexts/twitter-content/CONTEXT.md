@@ -1,6 +1,6 @@
 # twitter-content context contract
 
-Last updated: 2026-12-15
+Last updated: 2026-12-17
 
 ## Responsibility
 
@@ -21,6 +21,7 @@ Owns the X.com page integration in the isolated-world content script. It parses 
 - Selectors and parser logic stay beside the content entrypoint; both are `entrypoints/` modules, not `utils/` modules, because WXT auto-imports scan that area.
 - Ads are hidden unless the current path contains the post ID. Grok action, profile summary, ask, scroll-list, and drawer elements are hidden.
 - Vote buttons replace the existing like and unlike button container in each action row. The paid RANK output targets the clicked post; up to two neutral RANK outputs are added for other cached posts, and neutral outputs carry zero satoshis.
+- The strip offers no vote actions until the wallet is initialized (script payload present) and the `local:migration:completed` marker has landed; the marker is read at startup, watched for changes, and checked again in the cast handler. A pending v1 migration keeps the strip locked in the no-wallet state.
 - Post ranking uses `DEFAULT_RANK_THRESHOLD` (`0n`). When `autoBlurPosts` is enabled, posts below the threshold get the `blurred` class and a "Post has poor reputation, click to view" overlay; the focused post of a thread is never blurred.
 - Profile auto-hide requires `autoHideProfiles`, checks the profile ranking against `autoHideThreshold` (converted from XPI to satoshis), optionally checks the positive vote ratio threshold, and respects `autoHideIfDownvoted`. It never hides the root post of a thread or content on the author's profile page.
 - Ranking data is cached in memory and refreshed by a 5-second interval that pauses on scroll and skips the post currently submitting a vote. API responses fall back to neutral ranking data on failure.

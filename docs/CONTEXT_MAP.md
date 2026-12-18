@@ -36,7 +36,7 @@ other surface observes outcomes.
 
 | Context | Responsibility | Owns |
 |---|---|---|
-| `wallet` | Custody and movement of Lotus: derivation, balances, sends, votes, consolidation, signing under the chain-anchor gate. | `entrypoints/background/` (wallet module, stores), `utils/functions.ts` (WalletBuilder), `utils/chain-anchor.ts`, `utils/marker.ts`. |
+| `wallet` | Custody and movement of Lotus: derivation, balances, sends, votes, consolidation, signing under the chain-anchor gate, and the v1-to-v2 migration marker. | `entrypoints/background/` (wallet module, stores including the migration store), `utils/functions.ts` (WalletBuilder), `utils/chain-anchor.ts`, `utils/marker.ts`. |
 | `curation` | The X surface: read the DOM, render rank, collect vote intents, hand them to Wallet. | `entrypoints/twitter.content/` (selectors, parsers, overlay, shadow styles), `entrypoints/background/` post and profile meta caches. |
 | `protocol` | Instance identity and every conversation with a service: the RANK API auth cycle, the chronik endpoints, and (W1) the dashboard-extension handshake. | `entrypoints/background/modules/instance.ts`, `utils/constants.ts` service URLs, the W1 protocol client. |
 
@@ -66,3 +66,8 @@ other surface observes outcomes.
    (signs, broadcasts, reconciles). No path signs outside Wallet.
 3. **Amounts are decimal satoshi strings on any boundary.** Parse with
    `BigInt` (`1 XPI = 1,000,000 sats`); `Number()` loses precision.
+4. **Every surface gates behind an initialized wallet and the migration marker.**
+   A v1 upgrade without `local:migration:completed` opens the popup on the
+   migration gate and the content script strip offers no vote actions until
+   the marker lands. The marker is the only new key; v1 keys stay in place
+   (ADR-0003).
