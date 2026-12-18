@@ -265,14 +265,16 @@ provide('panel-refresh-wallet', refreshWallet)
         ></span>
         Mainnet
       </div>
-      <div v-if="walletState" class="grid gap-px text-right">
+      <div v-if="walletState" class="grid min-w-0 gap-px text-right">
         <span
           data-numeric
           class="font-mono text-xs font-medium leading-[1.2] tabular-nums"
         >
           {{ formatXPI(walletState.balance.total) }} XPI
         </span>
-        <span class="font-mono text-xs leading-[1.2] text-content-subtle">
+        <span
+          class="truncate font-mono text-xs leading-[1.2] text-content-subtle"
+        >
           {{ shortAddress(walletState.address) }}
         </span>
       </div>

@@ -20,20 +20,26 @@ export function formatXPI(sats: string | number): string {
 }
 
 /**
- * Shorten a Lotus address for the account context
- * ("lotus:qrx7k3defgh4wp2" becomes "lotus:qrx7k3…4wp2").
+ * Leading characters kept when shortening an address: the `lotus_` prefix
+ * plus four body characters.
+ */
+const ADDRESS_HEAD = 10
+/** Trailing characters kept after the middle ellipsis */
+const ADDRESS_TAIL = 4
+
+/**
+ * Shorten a Lotus address for the account context: the middle ellipsis keeps
+ * the `lotus_` prefix plus four body characters and four trailing characters
+ * ("lotus_16PSJQrF8xbn6NmvRVM9sD12HvsyuQjLQNkQN6UG1" becomes
+ * "lotus_16PS…6UG1").
  * @param address - The full address
  * @returns {string} The shortened address, or the input when it is too short to shorten
  */
 export function shortAddress(address: string): string {
-  if (!address.startsWith('lotus:')) {
+  if (address.length <= ADDRESS_HEAD + ADDRESS_TAIL + 1) {
     return address
   }
-  const body = address.slice('lotus:'.length)
-  if (body.length <= 9) {
-    return address
-  }
-  return `lotus:${body.slice(0, 5)}\u2026${body.slice(-4)}`
+  return `${address.slice(0, ADDRESS_HEAD)}\u2026${address.slice(-ADDRESS_TAIL)}`
 }
 
 /**

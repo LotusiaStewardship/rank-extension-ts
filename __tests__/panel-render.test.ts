@@ -49,10 +49,14 @@ import WalletPage from '@/components/pages/panel/WalletPage.vue'
 import CurationPage from '@/components/pages/panel/CurationPage.vue'
 import SettingsPage from '@/components/pages/panel/SettingsPage.vue'
 import { PANEL_MIGRATION_GATE_COPY } from '@/components/pages/panel/panel-migration-gate'
+import { shortAddress } from '@/components/pages/panel/panel-format'
 
 /** A twelve-word phrase the mocked wallet module accepts */
 const VALID_PHRASE =
   'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu'
+
+/** The characterization address from the BIP44 vectors */
+const MAINNET_ADDRESS = 'lotus_16PSJQrF8xbn6NmvRVM9sD12HvsyuQjLQNkQN6UG1'
 
 /** The mocked settings' stored values, rewritten by the pages' saves */
 const testStore = vi.hoisted(() => {
@@ -1465,5 +1469,61 @@ describe('wallet-touching panel pages refuse while the migration is pending', ()
       'popup:registerInstance',
       expect.anything(),
     )
+  })
+})
+
+describe('Panel topbar truncates the account address inside its flex share', () => {
+  it('shortAddress middle-ellipsizes a lotus_ address and leaves short inputs unchanged', () => {
+    expect(shortAddress(MAINNET_ADDRESS)).toBe('lotus_16PS\u20266UG1')
+    expect(shortAddress('lotus_16PSJQ6U1')).toBe('lotus_16PSJQ6U1')
+    // The removed colon form is not a silent full-address passthrough
+    expect(shortAddress('lotus:qrx7k3defgh4wp2')).toBe('lotus:qrx7\u20264wp2')
+  })
+
+  it('renders the shortened address with min-w-0 and truncate, balance stacked above it, lockup and Mainnet untouched', async () => {
+    walletSend.mockImplementation(async (type: string) => {
+      if (type === 'popup:loadWalletState') {
+        return { ...testStore.walletState, address: MAINNET_ADDRESS }
+      }
+      if (type === 'popup:needsUtxoConsolidation') {
+        return false
+      }
+      return undefined
+    })
+    stubFetch([])
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      const adr = el.querySelector(
+        '[data-testid="panel-topbar"] [data-numeric]',
+      )?.nextElementSibling
+      expect(adr?.textContent?.trim()).toBe('lotus_16PS\u20266UG1')
+    })
+    const topbar = el.querySelector('[data-testid="panel-topbar"]')!
+    const bal = topbar.querySelector('[data-numeric]')!
+    const acct = bal.parentElement as HTMLElement
+    const adr = bal.nextElementSibling as HTMLElement
+    // The flex share: the account grid can shrink below its content width
+    // and the address line clips to the middle-ellipsized display form
+    expect(acct.className).toContain('grid')
+    expect(acct.className).toContain('min-w-0')
+    expect(acct.className).toContain('text-right')
+    expect(adr.className).toContain('truncate')
+    expect(adr.className).toContain('font-mono')
+    expect(adr.className).toContain('text-content-subtle')
+    expect(adr.textContent!.trim()).toBe('lotus_16PS\u20266UG1')
+    expect(adr.textContent).not.toContain(MAINNET_ADDRESS)
+    // Balance stays stacked above the address in the same grid
+    expect(bal.textContent!.replace(/\s+/g, ' ').trim()).toBe('12,480 XPI')
+    // The lockup and Mainnet label stay untouched beside the account block
+    expect(topbar.querySelector('.font-serif')!.textContent!.trim()).toBe(
+      'Lotusia',
+    )
+    expect(topbar.querySelector('span.uppercase')!.textContent!.trim()).toBe(
+      'RANK',
+    )
+    expect(
+      topbar.querySelector('.bg-success')!.parentElement!.textContent!.trim(),
+    ).toBe('Mainnet')
+    expect(el.textContent).not.toContain('\u2014')
   })
 })
