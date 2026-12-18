@@ -12,8 +12,8 @@ publish.
 - Version: 2.0.0
 - Summary (short description, also the manifest description):
 
-    A decentralized, community-moderated reputation system for social
-    media, powered by Lotus
+    Your RANK votes and reveals on X. A wallet-based reputation layer
+    for social media with no public ranks.
 
 ## Listing copy: detailed description
 
