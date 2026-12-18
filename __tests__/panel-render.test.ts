@@ -39,17 +39,17 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { createApp, nextTick, ref, shallowRef } from 'vue'
+import { createApp, h, nextTick, ref, shallowRef } from 'vue'
 import type { App } from 'vue'
 import { SURFACE_STATES } from '@lotusia/ui'
 import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
-import Panel from '@/components/layouts/Panel.vue'
+import Panel, { parsePanelHash } from '@/components/layouts/Panel.vue'
 import OverviewPage from '@/components/pages/panel/OverviewPage.vue'
 import WalletPage from '@/components/pages/panel/WalletPage.vue'
 import CurationPage from '@/components/pages/panel/CurationPage.vue'
 import SettingsPage from '@/components/pages/panel/SettingsPage.vue'
 import { PANEL_MIGRATION_GATE_COPY } from '@/components/pages/panel/panel-migration-gate'
-import { shortAddress } from '@/components/pages/panel/panel-format'
+import { aggregateLine, shortAddress } from '@/components/pages/panel/panel-format'
 
 /** A twelve-word phrase the mocked wallet module accepts */
 const VALID_PHRASE =
@@ -210,6 +210,13 @@ vi.mock('@/entrypoints/background/modules/wallet', () => ({
   },
 }))
 
+vi.mock('qrcode-vue3', () => ({
+  default: {
+    name: 'QRCodeStub',
+    setup: () => () => h('div', { 'data-testid': 'wallet-qr-stub' }),
+  },
+}))
+
 vi.mock('@/entrypoints/background/stores/wallet', () => ({
   walletStore: {
     balanceStorageItem: {
@@ -316,6 +323,7 @@ afterEach(() => {
     mountedApps.pop()?.unmount()
   }
   vi.unstubAllGlobals()
+  window.history.replaceState({}, '', '/')
   document.body.innerHTML = ''
 })
 
@@ -387,7 +395,9 @@ describe('OverviewPage renders every contract state', () => {
           ).toHaveLength(2)
         })
         expect(el.textContent).toContain('From your last sync')
-        expect(el.textContent).toContain('89% positive')
+        expect(el.textContent).toContain(
+          'Revealed sentiment on this post: 89% positive \u00b7 24 Endorse, 3 Flag',
+        )
         expect(el.textContent).toContain('Aggregate unavailable.')
       } else if (state === 'unauthenticated') {
         vi.mocked(
@@ -455,9 +465,12 @@ describe('OverviewPage renders ready', () => {
     })
     expect(el.querySelector('[data-state]')).toBeNull()
     expect(el.textContent).toContain('Endorse')
-    expect(el.textContent).toContain('89% positive')
-    expect(el.textContent).toContain('24 Endorse, 3 Flag')
+    expect(el.textContent).toContain(
+      'Revealed sentiment on this post: 89% positive \u00b7 24 Endorse, 3 Flag',
+    )
     expect(el.textContent).toContain('@wren')
+    expect(el.textContent).not.toContain('Not yet')
+    expect(el.querySelector('[data-testid="member-since-register"]')).toBeNull()
     // The same formatter and locale the page uses, so the assertion is timezone-proof
     const memberSince = new Date('2026-01-05T00:00:00.000Z').toLocaleDateString(
       'en-US',
@@ -493,6 +506,52 @@ describe('OverviewPage renders ready', () => {
         .className,
     ).toContain('font-mono')
     expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('shows a quiet dash with a registration link in the Member since tile while unregistered', async () => {
+    vi.mocked(
+      (await import('@/entrypoints/background/stores/instance')).instanceStore
+        .getInstance,
+    ).mockImplementationOnce(async () => ({
+      registered: false,
+      createdAt: '',
+      instanceId: 'id',
+      runtimeId: 'runtime',
+      startTime: '',
+      nonce: 0,
+      authorizationHeader: '',
+    }))
+    stubFetch([])
+    const el = await mountPage(
+      OverviewPage,
+      shellProvides([]),
+    )
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="member-since-register"]'),
+      ).toBeTruthy()
+    })
+    const cells = el.querySelectorAll('[data-testid="overview-stat"]')
+    expect(cells).toHaveLength(4)
+    const memberSince = cells[3]!.textContent!.replace(/\s+/g, ' ').trim()
+    expect(memberSince).toContain('Member since')
+    expect(memberSince).toContain('-')
+    expect(memberSince).toContain('Register in Settings')
+    expect(memberSince).not.toContain('Not yet')
+    const dash = el.querySelector('[data-testid="member-since-dash"]')!
+    expect(dash.textContent).toBe('-')
+    expect(dash.className).toContain('font-mono')
+    expect(dash.className).toContain('text-lg')
+    expect(dash.className).toContain('font-medium')
+    expect(dash.className).toContain('text-content-muted')
+    const link = el.querySelector(
+      '[data-testid="member-since-register"]',
+    ) as HTMLAnchorElement
+    expect(link.tagName).toBe('A')
+    expect(link.getAttribute('href')).toBe('#settings')
+    expect(link.textContent!.trim()).toBe('Register in Settings')
+    expect(el.textContent).not.toContain('\u2014')
+    expect(el.textContent).not.toContain('\u2013')
   })
 
   it('renders one row per post when the ledger holds a merged re-cast', async () => {
@@ -940,6 +999,49 @@ describe('WalletPage renders', () => {
       'bad-txns-in-belowout',
     )
     expect(card.textContent).not.toContain('\u2014')
+  })
+
+  it('keeps the copy-address control beside the truncated address and clear of the QR', async () => {
+    stubFetch([])
+    const el = await mountPage(WalletPage, {
+      'panel-wallet-state': shallowRef({
+        ...testStore.walletState,
+        address: MAINNET_ADDRESS,
+      }),
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="wallet-qr-stub"]')).toBeTruthy()
+    })
+    const short = shortAddress(MAINNET_ADDRESS)
+    const addressText = Array.from(el.querySelectorAll('span')).find(
+      span => span.textContent === short,
+    ) as HTMLElement | undefined
+    expect(addressText).toBeTruthy()
+    // The address text is the shrinkable flex item: min-w-0 lets the row
+    // give up width, truncate clips to the middle-ellipsized display form
+    expect(addressText!.className).toContain('min-w-0')
+    expect(addressText!.className).toContain('truncate')
+    expect(addressText!.className).toContain('font-mono')
+    expect(addressText!.className).toContain('text-xs')
+    expect(addressText!.className).toContain('text-content-muted')
+    expect(addressText!.textContent).toBe('lotus_16PS\u20266UG1')
+    const addressRow = addressText!.parentElement as HTMLElement
+    expect(addressRow.className).toContain('flex')
+    const copy = addressRow.querySelector(
+      'button[aria-label="Copy wallet address"]',
+    )
+    expect(copy).toBeTruthy()
+    // The copy control stays beside the address span, outside the QR column
+    expect(addressText!.nextElementSibling).toBe(copy)
+    expect(addressRow.querySelector('[data-testid="wallet-qr-stub"]')).toBeNull()
+    const qr = el.querySelector('[data-testid="wallet-qr-stub"]')!
+    // The QR stays the sibling column of the hero row, separate from the address row
+    expect(qr.parentElement?.className).toContain('flex')
+    expect(qr.parentElement?.className).toContain('justify-between')
+    expect(qr.parentElement?.className).toContain('gap-4')
+    expect(qr.closest('div.mt-1.flex')).toBeNull()
+    expect(el.textContent).not.toContain('\u2014')
   })
 
   it('keeps the empty success line for the genuine no-outputs defrag (DEV-658)', async () => {
@@ -1556,6 +1658,95 @@ describe('wallet-touching panel pages refuse while the migration is pending', ()
       'popup:registerInstance',
       expect.anything(),
     )
+  })
+})
+
+describe('panel-format aggregate referent', () => {
+  it('labels the ledger aggregate line with the strip vocabulary and keeps the row format', () => {
+    expect(aggregateLine(24, 3)).toBe(
+      'Revealed sentiment on this post: 89% positive \u00b7 24 Endorse, 3 Flag',
+    )
+    expect(aggregateLine(3, 0)).toBe(
+      'Revealed sentiment on this post: 100% positive \u00b7 3 Endorse, 0 Flag',
+    )
+    expect(aggregateLine(0, 0)).toBe(
+      'No revealed sentiment on this post yet.',
+    )
+    for (const line of [
+      aggregateLine(24, 3),
+      aggregateLine(3, 0),
+      aggregateLine(0, 0),
+    ]) {
+      expect(line).not.toContain('\u2014')
+      expect(line).not.toContain('\u2013')
+    }
+  })
+})
+
+describe('Panel hash routing', () => {
+  it('parses the page and focus request purely', () => {
+    expect(parsePanelHash('#curation?focus=vote-amount')).toEqual({
+      page: 'curation',
+      focus: 'vote-amount',
+    })
+    expect(parsePanelHash('curation?focus=vote-amount')).toEqual({
+      page: 'curation',
+      focus: 'vote-amount',
+    })
+    expect(parsePanelHash('#curation')).toEqual({
+      page: 'curation',
+      focus: null,
+    })
+    expect(parsePanelHash('')).toEqual({ page: 'overview', focus: null })
+    expect(parsePanelHash('#settings')).toEqual({
+      page: 'settings',
+      focus: null,
+    })
+    // The focus suffix is meaningful only on Curation and only for its vote amount
+    expect(parsePanelHash('#wallet?focus=vote-amount')).toEqual({
+      page: 'wallet',
+      focus: null,
+    })
+    expect(parsePanelHash('#curation?focus=other')).toEqual({
+      page: 'curation',
+      focus: null,
+    })
+    expect(parsePanelHash('#unknown?focus=vote-amount')).toEqual({
+      page: 'overview',
+      focus: null,
+    })
+  })
+
+  it('opens Curation with the custom amount input focused from the deep-link hash', async () => {
+    stubFetch([])
+    window.location.hash = '#curation?focus=vote-amount'
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Curation')
+      const input = el.querySelector(
+        'input[inputmode="decimal"]',
+      ) as HTMLInputElement | null
+      expect(input).toBeTruthy()
+      expect(document.activeElement).toBe(input)
+    })
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Curation')
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('selects Curation from the plain hash without focusing the input', async () => {
+    stubFetch([])
+    window.location.hash = '#curation'
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Curation')
+      expect(
+        el.querySelector('input[inputmode="decimal"]'),
+      ).toBeTruthy()
+    })
+    const input = el.querySelector(
+      'input[inputmode="decimal"]',
+    ) as HTMLInputElement
+    expect(document.activeElement).not.toBe(input)
   })
 })
 

@@ -20,8 +20,9 @@
  * row. The strip composes that layout in the stylesheet below without
  * touching the component's accessible core: the `role="img"` track with
  * its labels, the built-in screen-reader blind hint, and the tier classes
- * are the component's own. All visible strip copy lives in the strip's own
- * rows, so the component's cue and meta slots stay empty.
+ * are the component's own. The strip's own rows draw the visible copy and
+ * the meter's meta slot carries the revealed referent; the cue slot stays
+ * empty because row 3 draws the blind sentence.
  */
 import { computed } from 'vue'
 import { LInlineNotice, LRankSignalBar, LVoteControl } from '@lotusia/ui'
@@ -86,6 +87,13 @@ const signalRatio = computed(() => reveal.value?.counts?.ratio ?? 0)
 const signalTier = computed(() => {
   const counts = reveal.value?.counts
   return counts ? rankTierForCounts(counts) : undefined
+})
+/** The meter's accessible name, in the strip frames' words for each state */
+const signalLabel = computed(() => {
+  if (signalState.value === 'revealed') {
+    return 'Revealed sentiment on this post'
+  }
+  return props.state.kind === 'guest' ? 'Sentiment hidden' : 'Sentiment hidden until you vote'
 })
 
 /** The failure notice's reason, verbatim from the node */
@@ -156,10 +164,14 @@ function directionWord(direction: VoteDirection): string {
       <div class="strip-signal">
         <LRankSignalBar
           :state="signalState"
-          :label="signalState === 'revealed' ? 'Revealed sentiment on this post' : 'Sentiment on this post'"
+          :label="signalLabel"
           :ratio="signalRatio"
           :tier="signalTier"
-        />
+        >
+          <template #meta>
+            <span class="strip-signal-meta">positive</span>
+          </template>
+        </LRankSignalBar>
       </div>
       <!--
         Row 3: the cue. Rest and guest say the blind sentence; a cast says
@@ -372,6 +384,21 @@ function directionWord(direction: VoteDirection): string {
   order: 0;
   flex: 1;
   min-width: 0;
+}
+
+/*
+ * The visible referent the strip frames draw after the figure ("89.0%
+ * positive"): carried through the component's own meta slot, ordered after
+ * the dissolved dot-and-figure span without touching the published
+ * component.
+ */
+.strip-signal-meta {
+  order: 3;
+  flex: none;
+  font:
+    400 var(--text-xs) / 1 var(--font-mono);
+  color: var(--content-muted);
+  white-space: nowrap;
 }
 
 /*

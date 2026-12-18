@@ -33,7 +33,7 @@ import { migrationStore } from '@/entrypoints/background/stores/migration'
 import { settingsStore } from '@/entrypoints/background/stores/settings'
 import { resolveStartSurface } from './onboarding/state'
 import { isWalletEmpty } from './glance'
-import { openWorkspace } from './open-workspace'
+import { openWorkspace, type WorkspaceRoute } from './open-workspace'
 /**
  * Local types
  */
@@ -217,8 +217,8 @@ async function completeOnboarding(): Promise<void> {
   await initialize()
 }
 /** A failed open must not surface as an unhandled rejection in the popup */
-function openWorkspaceFromPopup(): void {
-  openWorkspace().catch(e =>
+function openWorkspaceFromPopup(route: WorkspaceRoute = 'default'): void {
+  openWorkspace(route).catch(e =>
     console.error('failed to open the workspace panel', e),
   )
 }

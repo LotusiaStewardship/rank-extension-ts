@@ -80,6 +80,13 @@ describe('RankStrip renders the guest state strings (DEV-653)', () => {
     const el = await mountStrip({ kind: 'guest' })
     expect(el.textContent).toContain('Open the extension to see sentiment')
   })
+
+  it('names the blind meter as the frames do', async () => {
+    const el = await mountStrip({ kind: 'guest' })
+    const track = el.querySelector('[role="img"]')!
+    expect(track.getAttribute('aria-label')).toBe('Sentiment hidden')
+    expect(el.querySelector('.strip-signal-meta')).toBeNull()
+  })
 })
 
 describe('RankStrip keeps the rest state sentence', () => {
@@ -88,5 +95,38 @@ describe('RankStrip keeps the rest state sentence', () => {
     const row3 = el.querySelector('.strip-row3')
     expect(row3!.textContent).toContain('Sentiment hidden until you vote')
     expect(el.textContent).not.toContain('Only a wallet can reveal sentiment.')
+  })
+
+  it('names the blind meter as the frames do', async () => {
+    const el = await mountStrip({ kind: 'rest' })
+    const track = el.querySelector('[role="img"]')!
+    expect(track.getAttribute('aria-label')).toBe(
+      'Sentiment hidden until you vote',
+    )
+    expect(el.querySelector('.strip-signal-meta')).toBeNull()
+  })
+})
+
+describe('RankStrip reveals the meter with the frames vocabulary', () => {
+  it('carries the visible positive referent through the meta slot and keeps the accessible name', async () => {
+    const el = await mountStrip({
+      kind: 'revealed',
+      reveal: {
+        direction: 'endorse',
+        counts: { endorse: 24, flag: 3, ratio: 89 },
+      },
+    })
+    const track = el.querySelector('[role="img"]')!
+    expect(track.getAttribute('aria-label')).toBe(
+      'Revealed sentiment on this post: 89.0 percent',
+    )
+    const meta = el.querySelector('.strip-signal-meta')!
+    expect(meta.textContent).toBe('positive')
+    expect(meta.className).toContain('strip-signal-meta')
+    // The published component's figure plus the visible referent
+    const signal = el.querySelector('.strip-signal')!
+    expect(signal.textContent).toContain('89.0%')
+    expect(signal.textContent).toContain('positive')
+    expect(el.textContent).not.toContain('\u2014')
   })
 })

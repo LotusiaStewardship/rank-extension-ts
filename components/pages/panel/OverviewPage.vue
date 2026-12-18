@@ -18,7 +18,7 @@
 import { computed, inject, ref, shallowRef, watch } from 'vue'
 import type { Ref } from 'vue'
 /** Vue components */
-import { LInlineNotice, LSkeleton, LStatePanel } from '@lotusia/ui'
+import { LInlineNotice, LLink, LSkeleton, LStatePanel } from '@lotusia/ui'
 import type { SurfaceStateOrReady } from '@lotusia/ui'
 /** Types */
 import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
@@ -360,10 +360,24 @@ watch(
         <div class="grid content-start gap-0.5 bg-surface-raised px-[11px] py-[9px]" data-testid="overview-stat">
           <span class="text-[13px] text-content-muted">Member since</span>
           <span
+            v-if="registered && instanceCreatedAt"
             data-numeric
             class="whitespace-nowrap font-mono text-lg font-medium leading-[1.18] tracking-[-0.02em] text-content"
           >
-            {{ registered && instanceCreatedAt ? formatDateLong(instanceCreatedAt) : 'Not yet' }}
+            {{ formatDateLong(instanceCreatedAt) }}
+          </span>
+          <span v-else class="flex flex-wrap items-baseline gap-x-1.5">
+            <span
+              data-numeric
+              data-testid="member-since-dash"
+              class="whitespace-nowrap font-mono text-lg font-medium leading-[1.18] tracking-[-0.02em] text-content-muted"
+            >-</span>
+            <LLink
+              v-if="!registered"
+              href="#settings"
+              class="text-xs"
+              data-testid="member-since-register"
+            >Register in Settings</LLink>
           </span>
         </div>
       </template>

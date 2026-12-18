@@ -90,9 +90,10 @@ export function percentPositive(
 }
 
 /**
- * The ledger row's revealed aggregate line, in the design's shape:
- * "89% positive \u00b7 24 Endorse, 3 Flag". A target with no revealed votes
- * says so instead of showing a fabricated "0% positive".
+ * The ledger row's revealed aggregate line, in the design's shape with
+ * the strip's referent: "Revealed sentiment on this post: 89% positive
+ * \u00b7 24 Endorse, 3 Flag". A target with no revealed votes says so
+ * instead of showing a fabricated "0% positive".
  * @param votesPositive - The target's Endorse count
  * @param votesNegative - The target's Flag count
  * @returns {string} The one-line aggregate for the row
@@ -102,7 +103,7 @@ export function aggregateLine(
   votesNegative: number,
 ): string {
   if (votesPositive === 0 && votesNegative === 0) {
-    return 'No revealed votes yet.'
+    return 'No revealed sentiment on this post yet.'
   }
-  return `${percentPositive(votesPositive, votesNegative)}% positive \u00b7 ${votesPositive.toLocaleString('en-US')} Endorse, ${votesNegative.toLocaleString('en-US')} Flag`
+  return `Revealed sentiment on this post: ${percentPositive(votesPositive, votesNegative)}% positive \u00b7 ${votesPositive.toLocaleString('en-US')} Endorse, ${votesNegative.toLocaleString('en-US')} Flag`
 }

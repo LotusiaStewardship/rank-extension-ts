@@ -1,3 +1,40 @@
+<script lang="ts">
+/** The four workspace pages the shell can show */
+export type PanelPage = 'overview' | 'wallet' | 'curation' | 'settings'
+/** The in-page focus request a hash suffix may carry */
+export type PanelFocus = 'vote-amount'
+/** The page and optional focus request a panel hash resolves to */
+export interface PanelHashRoute {
+  page: PanelPage
+  focus: PanelFocus | null
+}
+/** The known pages, in nav order */
+const PANEL_HASH_PAGES: readonly PanelPage[] = [
+  'overview',
+  'wallet',
+  'curation',
+  'settings',
+]
+
+/**
+ * Resolve the panel's hash to the page and optional focus request.
+ * Unknown pages fall back to Overview; `#curation?focus=vote-amount`
+ * selects Curation and asks its custom amount input to take focus.
+ * @param hash - The location hash, with or without the leading hash mark
+ * @returns {PanelHashRoute} The resolved page and focus request
+ */
+export function parsePanelHash(hash: string): PanelHashRoute {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash
+  const [rawPage = '', query = ''] = raw.split('?')
+  const page = PANEL_HASH_PAGES.find(known => known === rawPage) ?? 'overview'
+  const focus =
+    page === 'curation' &&
+    new URLSearchParams(query).get('focus') === 'vote-amount'
+      ? 'vote-amount'
+      : null
+  return { page, focus }
+}
+</script>
 <script setup lang="ts">
 /**
  * The side panel shell (DEV-650): the mockup's 58/42 composition, drawn
@@ -51,10 +88,6 @@ import SettingsPage from '@/components/pages/panel/SettingsPage.vue'
 import PanelMigrationGate from '@/components/pages/panel/PanelMigrationGate.vue'
 import { usePanelMigrationGate } from '@/components/pages/panel/use-migration-gate'
 /**
- * Local types
- */
-type PanelPage = 'overview' | 'wallet' | 'curation' | 'settings'
-/**
  * Constants
  */
 /** The four shell pages, in nav order */
@@ -80,6 +113,8 @@ const ledgerEntries = shallowRef<VoteLedgerEntry[]>([])
 const walletState = shallowRef<UIWalletState | null>(null)
 /** Which shell page is active */
 const activePage = shallowRef<PanelPage>('overview')
+/** The active page's requested focus target, from the hash suffix */
+const focusRequest = shallowRef<PanelFocus | null>(null)
 /** The instance's registration flag, false until a read says otherwise */
 const registered = shallowRef(false)
 /** True once the registration read has settled, so the notice waits for a real read */
@@ -147,9 +182,9 @@ onBeforeUnmount(() => {
  */
 /** The nav anchors carry the page in the hash; no router sits under the shell */
 function applyHash(): void {
-  const page = window.location.hash.slice(1) as PanelPage
-  activePage.value =
-    PANEL_PAGES.find(({ page: known }) => known === page)?.page ?? 'overview'
+  const route = parsePanelHash(window.location.hash)
+  activePage.value = route.page
+  focusRequest.value = route.focus
 }
 /**
  * Load the shell's whole-panel reads once the migration gate is clear:
@@ -228,6 +263,7 @@ async function refreshWallet(): Promise<void> {
 provide('vote-ledger-entries', ledgerEntries)
 provide('panel-wallet-state', walletState)
 provide('panel-refresh-wallet', refreshWallet)
+provide('panel-focus', focusRequest)
 </script>
 <!--
   Vue template

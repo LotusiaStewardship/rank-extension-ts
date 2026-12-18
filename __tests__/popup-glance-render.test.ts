@@ -263,6 +263,37 @@ describe('the glance footer', () => {
     expect(give.textContent?.trim()).toBe('Give')
     expect(give.className).toContain('text-[13px]')
   })
+
+  it('sends only the Change in workspace link to the Curation deep link', () => {
+    const routes: Array<string | undefined> = []
+    const root = mount(GlanceFooter, {
+      empty: false,
+      price: '100',
+      onOpenWorkspace: (route?: string) => routes.push(route),
+    })
+    const primary = [...root.querySelectorAll('button')].find(
+      button => button.textContent?.trim() === 'Open workspace',
+    ) as HTMLButtonElement
+    primary.click()
+    const change = root.querySelector(
+      'a[href="#workspace"]',
+    ) as HTMLAnchorElement
+    expect(change.textContent?.trim()).toBe('Change in workspace')
+    change.click()
+    expect(routes).toEqual(['default', 'curation'])
+
+    const emptyRoot = mount(GlanceFooter, {
+      empty: true,
+      price: '100',
+      onOpenWorkspace: (route?: string) => routes.push(route),
+    })
+    const emptyLink = emptyRoot.querySelector(
+      'a[href="#workspace"]',
+    ) as HTMLAnchorElement
+    expect(emptyLink.textContent?.trim()).toBe('Open workspace')
+    emptyLink.click()
+    expect(routes).toEqual(['default', 'curation', 'default'])
+  })
 })
 
 /** The Member since date the ready backend summary renders */

@@ -9,7 +9,7 @@
 /** Vue components */
 import { LLink } from '@lotusia/ui'
 /** Modules */
-import { canOpenWorkspace } from '@/entrypoints/popup/open-workspace'
+import { canOpenWorkspace, type WorkspaceRoute } from '@/entrypoints/popup/open-workspace'
 /**
  * Vue properties
  */
@@ -22,7 +22,11 @@ const props = defineProps<{
 /**
  * Vue emits
  */
-const emit = defineEmits(['receive', 'give', 'open-workspace'])
+const emit = defineEmits<{
+  receive: []
+  give: []
+  'open-workspace': [route?: WorkspaceRoute]
+}>()
 /**
  * Constants
  */
@@ -38,7 +42,7 @@ const showWorkspace = canOpenWorkspace()
       v-if="!props.empty && showWorkspace"
       type="button"
       class="inline-flex min-h-10 w-full items-center justify-center rounded-md bg-primary px-3 text-[16px] font-medium text-on-primary transition-colors hover:bg-primary-hover"
-      @click="emit('open-workspace')"
+      @click="emit('open-workspace', 'default')"
     >
       Open workspace
     </button>
@@ -65,7 +69,7 @@ const showWorkspace = canOpenWorkspace()
       <LLink
         v-if="showWorkspace"
         href="#workspace"
-        @click.prevent="emit('open-workspace')"
+        @click.prevent="emit('open-workspace', props.empty ? 'default' : 'curation')"
       >
         {{ props.empty ? 'Open workspace' : 'Change in workspace' }}
       </LLink>

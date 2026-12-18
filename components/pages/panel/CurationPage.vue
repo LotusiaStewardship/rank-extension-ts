@@ -7,7 +7,8 @@
  * and the ratio sub-field that follows it. Every save flashes the group
  * head's Saved indicator, announced politely.
  */
-import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import type { Ref } from 'vue'
 /** Vue components */
 import { LBadge, LInlineNotice } from '@lotusia/ui'
 /** Types */
@@ -35,6 +36,10 @@ const positiveVoteRatio = shallowRef(50)
 /** The positive-vote exemption switch; the ratio sub-field follows it */
 const autoHidePositiveVoteToggle = shallowRef(true)
 const autoHideIfDownvoted = shallowRef(true)
+/** The shell's hash-routed focus request, if any */
+const panelFocus = inject<Ref<'vote-amount' | null>>('panel-focus', ref(null))
+/** The custom amount input the deep link focuses */
+const voteAmountInput = ref<HTMLInputElement | null>(null)
 /** The vote amount field's validation line */
 const voteAmountError = shallowRef('')
 /** The two groups' Saved flashes */
@@ -61,6 +66,13 @@ const showThresholdSignNotice = computed(() => {
 onMounted(async () => {
   await loadSettings()
   loaded.value = true
+})
+watch([panelFocus, loaded], async ([focus, isLoaded]) => {
+  if (focus !== 'vote-amount' || !isLoaded) {
+    return
+  }
+  await nextTick()
+  voteAmountInput.value?.focus()
 })
 onBeforeUnmount(() => {
   window.clearTimeout(voteAmountFlashTimer)
@@ -313,6 +325,7 @@ async function togglePositiveVote(): Promise<void> {
           <span class="mb-1 block text-xs text-content-muted">Custom amount</span>
           <span class="flex h-8 items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2">
             <input
+              ref="voteAmountInput"
               v-model="voteAmount"
               type="text"
               inputmode="decimal"

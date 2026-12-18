@@ -283,7 +283,7 @@ async function consolidateFromWallet(): Promise<void> {
             <span class="text-xs text-content-muted">XPI</span>
           </p>
           <div v-if="hasAddress" class="mt-1 flex items-center gap-1.5">
-            <span class="font-mono text-xs text-content-muted">{{ shortAddr }}</span>
+            <span class="min-w-0 truncate font-mono text-xs text-content-muted">{{ shortAddr }}</span>
             <button
               type="button"
               class="rounded border-0 bg-transparent p-1 text-content-muted transition-colors hover:text-content"
