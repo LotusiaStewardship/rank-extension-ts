@@ -25,12 +25,11 @@ Owns the extension instance identity and its relationship with the Lotusia Stewa
 
 ## Contracts
 
-Provides `InstanceTools` (`parseAuthenticateHeader`, `parseAuthorizationHeader`, `isValidBlockData`, `isAuthorizationExpired`, `toAuthorizationHeader`) to the popup home page for API authorization. Provides `instanceStore` accessors and watchers to the popup and content script. Provides `newInstance` to background wallet initialization and the internal registration handler. Receives `popup:registerInstance` from the popup; the background validates the sender ID before using the message.
+Provides `InstanceTools` (`parseAuthenticateHeader`, `parseAuthorizationHeader`, `isValidBlockData`, `isAuthorizationExpired`, `toAuthorizationHeader`) to the popup home page for API authorization. Provides `instanceStore` accessors and watchers to the popup and content script. Provides `newInstance` to background wallet initialization and the internal registration handler. Receives `popup:registerInstance` from the v2 onboarding register step (`entrypoints/popup/onboarding/state.ts` `submitRegistration`, `Onboarding.vue`) and from the workspace Settings page's registration section; the background validates the sender ID before using the message.
 
 Requires the wallet signing key to sign authorization data (through the popup) and the wallet `scriptPayload` as the cache namespace and registration identity. Depends on the RANK API response shape for metadata caches.
 
 ## Open questions
 
-- The `popup:registerInstance` message has a handler and a form component (`components/forms/RegisterInstance.vue`), but no mounted popup component currently sends it.
 - `getPostMetaCache` loads cached post entries by scanning `browser.storage.local.getKeys()`, while `getPostMeta` reads through `getItem` with an in-memory map; their key reconstruction differs and should be checked before relying on bulk cache loading.
 - The registration fetch ignores non-JSON error responses and does not expose its result to the popup.
