@@ -48,6 +48,7 @@ import OverviewPage from '@/components/pages/panel/OverviewPage.vue'
 import WalletPage from '@/components/pages/panel/WalletPage.vue'
 import CurationPage from '@/components/pages/panel/CurationPage.vue'
 import SettingsPage from '@/components/pages/panel/SettingsPage.vue'
+import { PANEL_MIGRATION_GATE_COPY } from '@/components/pages/panel/panel-migration-gate'
 
 /** A twelve-word phrase the mocked wallet module accepts */
 const VALID_PHRASE =
@@ -84,6 +85,10 @@ const testStore = vi.hoisted(() => {
 const walletSend = vi.hoisted(() => vi.fn())
 const instanceSend = vi.hoisted(() => vi.fn())
 const panelSend = vi.hoisted(() => vi.fn())
+const migrationNeedsMigration = vi.hoisted(() => vi.fn(async () => false))
+const migrationWatcher = vi.hoisted(() => ({
+  completed: null as ((value: unknown) => void) | null,
+}))
 
 /** The storage watchers the shell attaches, fired by the tests to move the stores */
 const storeWatchers = vi.hoisted(() => ({
@@ -96,6 +101,18 @@ vi.mock('@/entrypoints/background/messaging', () => ({
   walletMessaging: { sendMessage: walletSend },
   instanceMessaging: { sendMessage: instanceSend },
   panelMessaging: { sendMessage: panelSend },
+}))
+
+vi.mock('@/entrypoints/background/stores/migration', () => ({
+  migrationStore: {
+    needsMigration: migrationNeedsMigration,
+    completedStorageItem: {
+      watch: vi.fn((cb: (value: unknown) => void) => {
+        migrationWatcher.completed = cb
+        return () => {}
+      }),
+    },
+  },
 }))
 
 vi.mock('@/entrypoints/background/stores/instance', () => ({
@@ -269,6 +286,9 @@ beforeEach(() => {
   walletSend.mockReset()
   instanceSend.mockReset()
   panelSend.mockReset()
+  migrationNeedsMigration.mockReset()
+  migrationNeedsMigration.mockResolvedValue(false)
+  migrationWatcher.completed = null
   panelSend.mockResolvedValue([])
   storeWatchers.balance = null
   storeWatchers.registered = null
@@ -586,7 +606,9 @@ describe('Panel composes the mockup 58/42 shell chrome', () => {
     stubFetch([])
     const el = await mountPage(Panel, {})
     await vi.waitFor(() => {
-      expect(el.querySelector('[data-testid="panel-topbar"]')).toBeTruthy()
+      expect(
+        el.querySelector('[data-testid="panel-topbar"] [data-numeric]'),
+      ).toBeTruthy()
     })
     const topbar = el.querySelector('[data-testid="panel-topbar"]')!
     // The chrome heights are the mockup's grid rows; jsdom cannot measure
@@ -1145,5 +1167,303 @@ describe('SettingsPage renders', () => {
       )
     })
     expect(el.textContent).not.toContain('\u2014')
+  })
+})
+
+describe('Panel gates the workspace behind the migration marker', () => {
+  it('blocks the shell and every wallet read while the migration is pending', async () => {
+    migrationNeedsMigration.mockResolvedValue(true)
+    stubFetch([])
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(el.textContent).toContain(PANEL_MIGRATION_GATE_COPY.claim)
+    expect(el.querySelector('[data-testid="panel-topbar"]')).toBeTruthy()
+    expect(el.querySelector('[data-testid="panel-nav"]')).toBeNull()
+    expect(el.querySelector('[data-testid="panel-notices"]')).toBeNull()
+    expect(el.textContent).not.toContain('Your wallet and your votes')
+    expect(walletSend).not.toHaveBeenCalled()
+    expect(panelSend).not.toHaveBeenCalled()
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('keeps the gate armed when the marker read fails', async () => {
+    migrationNeedsMigration.mockRejectedValueOnce(new Error('storage down'))
+    stubFetch([])
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(walletSend).not.toHaveBeenCalled()
+    expect(panelSend).not.toHaveBeenCalled()
+  })
+
+  it('unlocks the shell in place when the marker lands', async () => {
+    migrationNeedsMigration.mockResolvedValue(true)
+    stubFetch([])
+    const el = await mountPage(Panel, {})
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    migrationNeedsMigration.mockResolvedValue(false)
+    migrationWatcher.completed?.(true)
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="panel-nav"]')).toBeTruthy()
+    })
+    expect(el.querySelector('[data-testid="panel-migration-gate"]')).toBeNull()
+    await vi.waitFor(() => {
+      expect(panelSend).toHaveBeenCalledWith(
+        'panel:getVoteLedger',
+        undefined,
+      )
+      expect(walletSend).toHaveBeenCalledWith(
+        'popup:loadWalletState',
+        undefined,
+      )
+    })
+    expect(el.textContent).not.toContain('\u2014')
+  })
+})
+
+describe('wallet-touching panel pages refuse while the migration is pending', () => {
+  it('holds the Overview page behind the gate without loading wallet or rank data', async () => {
+    migrationNeedsMigration.mockResolvedValue(true)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const el = await mountPage(OverviewPage, shellProvides([entry()]))
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(el.textContent).toContain(PANEL_MIGRATION_GATE_COPY.claim)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(walletSend).not.toHaveBeenCalled()
+    expect(el.textContent).not.toContain('Your wallet and your votes')
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('refuses the Overview Retry action once the marker turns pending', async () => {
+    stubFetch([fetchNetworkError])
+    const el = await mountPage(OverviewPage, shellProvides([entry()]))
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-state="offline"]')).toBeTruthy()
+    })
+    const retry = Array.from(el.querySelectorAll('button')).find(
+      button => button.textContent!.trim() === 'Retry',
+    ) as HTMLButtonElement
+    const callsBefore = walletSend.mock.calls.length
+    migrationNeedsMigration.mockResolvedValue(true)
+    retry.click()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(walletSend.mock.calls.length).toBe(callsBefore)
+  })
+
+  it('holds the Wallet page behind the gate without reading consolidation state', async () => {
+    migrationNeedsMigration.mockResolvedValue(true)
+    stubFetch([])
+    const el = await mountPage(WalletPage, {
+      'panel-wallet-state': shallowRef({ ...testStore.walletState }),
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(el.textContent).toContain(PANEL_MIGRATION_GATE_COPY.claim)
+    expect(el.textContent).not.toContain('12,480')
+    expect(walletSend).not.toHaveBeenCalled()
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('refuses a Give once the marker turns pending and never sends', async () => {
+    stubFetch([])
+    const el = await mountPage(WalletPage, {
+      'panel-wallet-state': shallowRef({ ...testStore.walletState }),
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Sending is final. There is no undo.')
+    })
+    const addressInput = el.querySelector(
+      'form input[spellcheck="false"]',
+    ) as HTMLInputElement
+    const valueInput = el.querySelector(
+      'form input[data-numeric]',
+    ) as HTMLInputElement
+    addressInput.value = 'lotus1qrecipient'
+    addressInput.dispatchEvent(new Event('input'))
+    valueInput.value = '1'
+    valueInput.dispatchEvent(new Event('input'))
+    await nextTick()
+    const giveButton = el.querySelector(
+      'form button[type="submit"]',
+    ) as HTMLButtonElement
+    await vi.waitFor(() => {
+      expect(giveButton.textContent!.trim()).toBe('Give 1 XPI')
+    })
+    migrationNeedsMigration.mockResolvedValue(true)
+    giveButton.click()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(walletSend).not.toHaveBeenCalledWith(
+      'popup:sendLotus',
+      expect.anything(),
+    )
+  })
+
+  it('refuses a consolidation once the marker turns pending and never defrags', async () => {
+    stubFetch([])
+    walletSend.mockImplementation(async (type: string) => {
+      if (type === 'popup:needsUtxoConsolidation') {
+        return true
+      }
+      return undefined
+    })
+    const el = await mountPage(WalletPage, {
+      'panel-wallet-state': shallowRef({ ...testStore.walletState }),
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('outputs. Combining them once')
+    })
+    const card = el.querySelector(
+      '[data-testid="consolidation-card"]',
+    ) as HTMLElement
+    const consolidateButton = card.querySelector('button') as HTMLButtonElement
+    migrationNeedsMigration.mockResolvedValue(true)
+    consolidateButton.click()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(walletSend).not.toHaveBeenCalledWith(
+      'popup:defragWallet',
+      undefined,
+    )
+  })
+
+  it('holds the Settings page behind the gate without reading wallet state', async () => {
+    migrationNeedsMigration.mockResolvedValue(true)
+    stubFetch([])
+    const el = await mountPage(SettingsPage, {
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(el.textContent).toContain(PANEL_MIGRATION_GATE_COPY.claim)
+    expect(el.textContent).not.toContain('Restore wallet')
+    expect(walletSend).not.toHaveBeenCalled()
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('refuses to reveal the recovery phrase once the marker turns pending', async () => {
+    stubFetch([])
+    const el = await mountPage(SettingsPage, {
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Recovery phrase')
+    })
+    const reveal = Array.from(el.querySelectorAll('button')).find(
+      button => button.textContent!.trim() === 'Reveal',
+    ) as HTMLButtonElement
+    migrationNeedsMigration.mockResolvedValue(true)
+    reveal.click()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(walletSend).not.toHaveBeenCalledWith(
+      'popup:loadSeedPhrase',
+      undefined,
+    )
+  })
+
+  it('refuses to restore a phrase once the marker turns pending', async () => {
+    stubFetch([])
+    const el = await mountPage(SettingsPage, {
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Restore wallet')
+    })
+    const textarea = el.querySelector(
+      'textarea[placeholder="12 words, separated by spaces"]',
+    ) as HTMLTextAreaElement
+    textarea.value = VALID_PHRASE
+    textarea.dispatchEvent(new Event('input'))
+    await nextTick()
+    const restoreButton = el.querySelector(
+      '[data-testid="restore-button"]',
+    ) as HTMLButtonElement
+    expect(restoreButton.disabled).toBe(false)
+    migrationNeedsMigration.mockResolvedValue(true)
+    restoreButton.click()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(walletSend).not.toHaveBeenCalledWith(
+      'popup:initializeWallet',
+      expect.anything(),
+    )
+  })
+
+  it('refuses registration once the marker turns pending and never loads the signing key', async () => {
+    vi.mocked(
+      (await import('@/entrypoints/background/stores/instance')).instanceStore
+        .getRegisterStatus,
+    ).mockResolvedValueOnce(false)
+    stubFetch([])
+    const el = await mountPage(SettingsPage, {
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(
+        Array.from(el.querySelectorAll('button')).some(
+          button => button.textContent!.trim() === 'Register',
+        ),
+      ).toBe(true)
+    })
+    const register = Array.from(el.querySelectorAll('button')).find(
+      button => button.textContent!.trim() === 'Register',
+    ) as HTMLButtonElement
+    migrationNeedsMigration.mockResolvedValue(true)
+    register.click()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(walletSend).not.toHaveBeenCalledWith(
+      'popup:loadSigningKey',
+      undefined,
+    )
+    expect(instanceSend).not.toHaveBeenCalledWith(
+      'popup:registerInstance',
+      expect.anything(),
+    )
   })
 })

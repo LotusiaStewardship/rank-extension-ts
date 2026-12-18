@@ -15,7 +15,7 @@
  * created the row. Each row's excerpt and handle link to the voted post
  * on X in a new tab, addressed by the post id.
  */
-import { computed, inject, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, ref, shallowRef, watch } from 'vue'
 import type { Ref } from 'vue'
 /** Vue components */
 import { LInlineNotice, LSkeleton, LStatePanel } from '@lotusia/ui'
@@ -43,6 +43,8 @@ import {
   percentPositive,
 } from './panel-format'
 import { useConsolidation } from './use-consolidation'
+import PanelMigrationGate from './PanelMigrationGate.vue'
+import { usePanelMigrationGate } from './use-migration-gate'
 /**
  * Injected shell state
  */
@@ -73,6 +75,14 @@ const refresh = shallowRef<'none' | 'network' | 'api'>('none')
 const needsConsolidation = shallowRef(false)
 /** The consolidation affordance shared with the Wallet page */
 const { consolidating, resultMessage, consolidate } = useConsolidation()
+/**
+ * The v1 migration gate (DEV-764): the page's wallet, aggregate, and
+ * consolidation reads wait for the shared pending condition, and every
+ * action re-checks it before operating.
+ */
+const { gate, canOperate } = usePanelMigrationGate({
+  onReady: () => refreshWallet().then(() => load()),
+})
 /**
  * View computed properties
  */
@@ -143,12 +153,6 @@ const utxoCount = computed(() => {
   } catch {
     return null
   }
-})
-/**
- * Vue lifecycle hooks
- */
-onMounted(() => {
-  refreshWallet().then(() => load())
 })
 /**
  * Functions
@@ -246,6 +250,9 @@ function updateFunded(): void {
  * and attempt the aggregates again.
  */
 async function retry(): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
   await refreshWallet()
   await load()
 }
@@ -254,6 +261,9 @@ async function retry(): Promise<void> {
  * the needs flag so the block can stand down.
  */
 async function consolidateFromOverview(): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
   await consolidate()
   await refreshWallet()
   await load()
@@ -268,7 +278,8 @@ watch(
   Vue template
 -->
 <template>
-  <div class="flex flex-col gap-[var(--density-section-gap)]">
+  <PanelMigrationGate v-if="gate === 'pending'" />
+  <div v-else-if="gate === 'ready'" class="flex flex-col gap-[var(--density-section-gap)]">
     <header>
       <h1
         class="font-serif text-[26px] font-medium leading-[1.1] tracking-[-0.015em] text-content"

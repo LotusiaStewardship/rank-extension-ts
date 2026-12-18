@@ -68,6 +68,7 @@ other surface observes outcomes.
    `BigInt` (`1 XPI = 1,000,000 sats`); `Number()` loses precision.
 4. **Every surface gates behind an initialized wallet and the migration marker.**
    A v1 upgrade without `local:migration:completed` opens the popup on the
-   migration gate and the content script strip offers no vote actions until
-   the marker lands. The marker is the only new key; v1 keys stay in place
-   (ADR-0003).
+   migration gate, gates the side panel shell and its wallet-touching pages
+   behind the same marker, and the content script strip offers no vote
+   actions until the marker lands. The marker is the only new key; v1 keys
+   stay in place (ADR-0003).

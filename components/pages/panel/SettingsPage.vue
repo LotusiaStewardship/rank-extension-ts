@@ -5,7 +5,7 @@
  * validates, the Stewardship registration with its opt-in and opt-out,
  * the appearance mode toggle, and About with the extension's own version.
  */
-import { computed, inject, onMounted, shallowRef } from 'vue'
+import { computed, inject, shallowRef } from 'vue'
 /** Vue components */
 import { LBadge, LInlineNotice, LLink, LModeToggle } from '@lotusia/ui'
 /** Modules */
@@ -15,6 +15,8 @@ import { WalletTools } from '@/entrypoints/background/modules/wallet'
 import { DEFAULT_EXPLORER_URL } from '@/utils/constants'
 import { isRestorableSeedPhrase } from '@/components/settings/panel-validation'
 import { PANEL_MODE_STORAGE_KEY } from '@/components/settings/panel-mode'
+import PanelMigrationGate from './PanelMigrationGate.vue'
+import { usePanelMigrationGate } from './use-migration-gate'
 /**
  * Injected shell state
  */
@@ -36,14 +38,26 @@ const registering = shallowRef(false)
 /** The extension's own version, read from the runtime manifest */
 const version = shallowRef('')
 /**
+ * The v1 migration gate (DEV-764): the recovery phrase, restore, and
+ * registration actions refuse while the shared pending condition stands,
+ * and the page's reads wait for the marker.
+ */
+const { gate, canOperate } = usePanelMigrationGate({
+  onReady: loadSettings,
+})
+/**
  * View computed properties
  */
 /** The restore action stays disabled until the phrase validates */
 const canRestore = computed(() => isRestorableSeedPhrase(restorePhrase.value))
 /**
- * Vue lifecycle hooks
+ * Functions
  */
-onMounted(async () => {
+/**
+ * Read the extension version and the instance's registration flag once the
+ * migration gate is clear.
+ */
+async function loadSettings(): Promise<void> {
   version.value = browser.runtime.getManifest().version
   try {
     registered.value =
@@ -51,14 +65,14 @@ onMounted(async () => {
   } catch (e) {
     console.error('settings: failed to read the registration status', e)
   }
-})
-/**
- * Functions
- */
+}
 /**
  * Reveal the recovery phrase from the background, or hide it again.
  */
 async function toggleReveal(): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
   if (revealedPhrase.value) {
     revealedPhrase.value = ''
     return
@@ -78,6 +92,9 @@ async function toggleReveal(): Promise<void> {
  * so every page follows at once.
  */
 async function restore(): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
   if (!canRestore.value) {
     return
   }
@@ -107,6 +124,9 @@ async function restore(): Promise<void> {
  * crosses the extension's own channel and is never persisted here.
  */
 async function register(): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
   registering.value = true
   try {
     const instanceId = await instanceStore.getInstanceId()
@@ -136,6 +156,9 @@ async function register(): Promise<void> {
  * no signature and no registration request.
  */
 async function optOut(): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
   try {
     await instanceMessaging.sendMessage('popup:registerInstance', {
       optin: false,
@@ -151,7 +174,8 @@ async function optOut(): Promise<void> {
   Vue template
 -->
 <template>
-  <div class="flex flex-col gap-[var(--density-section-gap)]">
+  <PanelMigrationGate v-if="gate === 'pending'" />
+  <div v-else-if="gate === 'ready'" class="flex flex-col gap-[var(--density-section-gap)]">
     <header>
       <h1
         class="font-serif text-[26px] font-medium leading-[1.1] tracking-[-0.015em] text-content"

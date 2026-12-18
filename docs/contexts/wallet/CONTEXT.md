@@ -52,7 +52,8 @@ sees key material or signs anything.
   background stores (key storage parity, ADR-0003). The v1-to-v2 migration
   marker `local:migration:completed` is the one new key; the migration
   screen and lifecycle detection only read the v1 keys, never rewrite or
-  delete them, and the content script gates its vote strip on the marker.
+  delete them, the content script gates its vote strip on the marker, and
+  the side panel gates its shell and wallet-touching pages on the marker.
 
 ## Invariants
 

@@ -29,6 +29,8 @@ import {
 } from '@/entrypoints/popup/give-form'
 import { formatXPI, shortAddress } from './panel-format'
 import { useConsolidation } from './use-consolidation'
+import PanelMigrationGate from './PanelMigrationGate.vue'
+import { usePanelMigrationGate } from './use-migration-gate'
 /**
  * Injected shell state
  */
@@ -60,6 +62,14 @@ let modeObserver: MutationObserver | undefined
 /** The consolidation affordance shared with the Overview page */
 const { consolidating, resultMessage, consolidationError, consolidate } =
   useConsolidation()
+/**
+ * The v1 migration gate (DEV-764): the consolidation read waits for the
+ * shared pending condition, and every wallet action re-checks it before
+ * messaging the background.
+ */
+const { gate, canOperate } = usePanelMigrationGate({
+  onReady: loadConsolidationNeed,
+})
 /**
  * View computed properties
  */
@@ -123,7 +133,7 @@ const utxoCount = computed<number | null>(() => {
 /**
  * Vue lifecycle hooks
  */
-onMounted(async () => {
+onMounted(() => {
   resolveQrInks()
   // The mode toggle writes the root classes; re-resolve the QR inks on change
   modeObserver = new MutationObserver(resolveQrInks)
@@ -131,17 +141,6 @@ onMounted(async () => {
     attributes: true,
     attributeFilter: ['class'],
   })
-  try {
-    needsConsolidation.value =
-      (await walletMessaging.sendMessage(
-        'popup:needsUtxoConsolidation',
-        undefined,
-      )) === true
-  } catch (e) {
-    // No wallet runtime yet; the card keeps its consolidated status line.
-    console.error('wallet: failed to read the consolidation need', e)
-    needsConsolidation.value = false
-  }
 })
 onBeforeUnmount(() => {
   modeObserver?.disconnect()
@@ -165,10 +164,30 @@ function resolveQrInks(): void {
   }
 }
 /**
+ * Read whether the wallet's output set needs consolidating; a failed read
+ * leaves the card's consolidated status line.
+ */
+async function loadConsolidationNeed(): Promise<void> {
+  try {
+    needsConsolidation.value =
+      (await walletMessaging.sendMessage(
+        'popup:needsUtxoConsolidation',
+        undefined,
+      )) === true
+  } catch (e) {
+    // No wallet runtime yet; the card keeps its consolidated status line.
+    console.error('wallet: failed to read the consolidation need', e)
+    needsConsolidation.value = false
+  }
+}
+/**
  * Copy the receive address, with the requested amount when one stands.
  * @param withAmount - True for the Copy request button, false for the bare address
  */
 async function copyAddress(withAmount: boolean): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
   const address = walletState.value?.address ?? ''
   if (!address) {
     return
@@ -192,6 +211,9 @@ async function copyAddress(withAmount: boolean): Promise<void> {
  * txid on success and an error string otherwise.
  */
 async function giveLotus(): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
   giveTxid.value = null
   giveError.value = ''
   processing.value = true
@@ -220,24 +242,20 @@ async function giveLotus(): Promise<void> {
  * needs flag so the card can stand down.
  */
 async function consolidateFromWallet(): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
   await consolidate()
   await refreshWallet()
-  try {
-    needsConsolidation.value =
-      (await walletMessaging.sendMessage(
-        'popup:needsUtxoConsolidation',
-        undefined,
-      )) === true
-  } catch {
-    needsConsolidation.value = false
-  }
+  await loadConsolidationNeed()
 }
 </script>
 <!--
   Vue template
 -->
 <template>
-  <div class="flex flex-col gap-[var(--density-section-gap)]">
+  <PanelMigrationGate v-if="gate === 'pending'" />
+  <div v-else-if="gate === 'ready'" class="flex flex-col gap-[var(--density-section-gap)]">
     <header>
       <h1
         class="font-serif text-[26px] font-medium leading-[1.1] tracking-[-0.015em] text-content"

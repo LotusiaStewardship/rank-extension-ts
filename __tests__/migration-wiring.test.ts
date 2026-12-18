@@ -1,5 +1,5 @@
 /**
- * Wiring: the v1-to-v2 migration gate across entrypoints (DEV-670).
+ * Wiring: the v1-to-v2 migration gate across surfaces (DEV-670, DEV-764).
  *
  * The background entrypoint, the popup shell, the onboarding flow, and
  * the content script cannot be imported in a node test (WXT's globals
@@ -7,7 +7,8 @@
  * the source the same way the island theme wiring is pinned: lifecycle
  * detection on install/update/startup, the popup's gate ordering and
  * marker-only continue, onboarding completion writing the marker, and
- * the content script watching the marker before offering votes.
+ * the content script watching the marker before offering votes. The
+ * side panel's gate hook and surfaces are pinned the same way.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -23,6 +24,14 @@ const APP_SOURCE = read('entrypoints/popup/App.vue')
 const MIGRATION_SOURCE = read('entrypoints/popup/migration/Migration.vue')
 const ONBOARDING_SOURCE = read('entrypoints/popup/onboarding/Onboarding.vue')
 const CONTENT_INDEX = read('entrypoints/twitter.content/index.ts')
+const PANEL_SOURCE = read('components/layouts/Panel.vue')
+const OVERVIEW_SOURCE = read('components/pages/panel/OverviewPage.vue')
+const WALLET_SOURCE = read('components/pages/panel/WalletPage.vue')
+const SETTINGS_SOURCE = read('components/pages/panel/SettingsPage.vue')
+const PANEL_GATE_HOOK = read('components/pages/panel/use-migration-gate.ts')
+const PANEL_GATE_NOTICE = read(
+  'components/pages/panel/PanelMigrationGate.vue',
+)
 
 /** The slice of a source file between two markers */
 function between(source: string, start: string, end: string): string {
@@ -165,5 +174,35 @@ describe('the content script vote gate', () => {
     expect(CONTENT_INDEX).toContain(
       'if (!SCRIPT_PAYLOAD || !MIGRATION_COMPLETED)',
     )
+  })
+})
+
+describe('the panel surface gate (DEV-764)', () => {
+  it('reads the shared pending condition and watches the marker in the gate hook', () => {
+    expect(PANEL_GATE_HOOK).toContain('migrationStore.needsMigration()')
+    expect(PANEL_GATE_HOOK).toContain(
+      'migrationStore.completedStorageItem.watch',
+    )
+    expect(PANEL_GATE_HOOK).toContain('panelGateStateFromPending')
+  })
+
+  it('blocks the shell render until the gate is ready', () => {
+    expect(PANEL_SOURCE).toContain('usePanelMigrationGate')
+    expect(PANEL_SOURCE).toContain("gate === 'pending'")
+    expect(PANEL_SOURCE).toContain("gate === 'ready'")
+    expect(PANEL_SOURCE).toContain('PanelMigrationGate')
+  })
+
+  it('guards every wallet-touching panel page before its actions', () => {
+    for (const source of [OVERVIEW_SOURCE, WALLET_SOURCE, SETTINGS_SOURCE]) {
+      expect(source).toContain('usePanelMigrationGate')
+      expect(source).toContain('canOperate()')
+      expect(source).toContain('PanelMigrationGate')
+    }
+  })
+
+  it('renders the pending copy through the published notice primitive', () => {
+    expect(PANEL_GATE_NOTICE).toContain('LInlineNotice')
+    expect(PANEL_GATE_NOTICE).toContain('PANEL_MIGRATION_GATE_COPY')
   })
 })

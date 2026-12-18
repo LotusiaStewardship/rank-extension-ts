@@ -48,6 +48,8 @@ import OverviewPage from '@/components/pages/panel/OverviewPage.vue'
 import WalletPage from '@/components/pages/panel/WalletPage.vue'
 import CurationPage from '@/components/pages/panel/CurationPage.vue'
 import SettingsPage from '@/components/pages/panel/SettingsPage.vue'
+import PanelMigrationGate from '@/components/pages/panel/PanelMigrationGate.vue'
+import { usePanelMigrationGate } from '@/components/pages/panel/use-migration-gate'
 /**
  * Local types
  */
@@ -91,6 +93,12 @@ let registrationUnwatch: Unwatch | undefined
 /** The vote amount storage watcher, removed before the panel document unmounts */
 let voteAmountUnwatch: Unwatch | undefined
 /**
+ * The v1 migration gate (DEV-764): the shell renders no nav, notices, or
+ * pages and makes no wallet or ledger read until the shared pending
+ * condition clears; the marker watcher unlocks the workspace in place.
+ */
+const { gate } = usePanelMigrationGate({ onReady: startContent })
+/**
  * View computed properties
  */
 /** The shell nav: one entry per page, active on the current hash */
@@ -124,9 +132,32 @@ const showNoticeBand = computed(
 /**
  * Vue lifecycle hooks
  */
-onMounted(async () => {
+onMounted(() => {
   applyHash()
   window.addEventListener('hashchange', applyHash)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', applyHash)
+  balanceUnwatch?.()
+  registrationUnwatch?.()
+  voteAmountUnwatch?.()
+})
+/**
+ * Functions
+ */
+/** The nav anchors carry the page in the hash; no router sits under the shell */
+function applyHash(): void {
+  const page = window.location.hash.slice(1) as PanelPage
+  activePage.value =
+    PANEL_PAGES.find(({ page: known }) => known === page)?.page ?? 'overview'
+}
+/**
+ * Load the shell's whole-panel reads once the migration gate is clear:
+ * the own-vote ledger, the wallet state, the notice band's reads, and the
+ * store watchers. A pending migration never reaches this path, so no
+ * wallet state loads and no page mounts behind the gate.
+ */
+async function startContent(): Promise<void> {
   try {
     ledgerEntries.value = await panelMessaging.sendMessage(
       'panel:getVoteLedger',
@@ -151,21 +182,6 @@ onMounted(async () => {
       walletState.value = { ...walletState.value, balance: newValue }
     }
   })
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('hashchange', applyHash)
-  balanceUnwatch?.()
-  registrationUnwatch?.()
-  voteAmountUnwatch?.()
-})
-/**
- * Functions
- */
-/** The nav anchors carry the page in the hash; no router sits under the shell */
-function applyHash(): void {
-  const page = window.location.hash.slice(1) as PanelPage
-  activePage.value =
-    PANEL_PAGES.find(({ page: known }) => known === page)?.page ?? 'overview'
 }
 /**
  * Read the registration flag from the instance store; a failed read leaves
@@ -261,65 +277,77 @@ provide('panel-refresh-wallet', refreshWallet)
         </span>
       </div>
     </header>
-    <!-- The notice band (DEV-648): the whole-panel notices, anchored above
-         the nav, below the topbar, the placement the mockup's frames draw -->
-    <div
-      v-if="showNoticeBand"
-      class="flex flex-col gap-2 px-5 py-[var(--density-row-py)]"
-      data-testid="panel-notices"
-    >
-      <LInlineNotice
-        v-if="showRegistrationNotice"
-        label="Registration notice"
-        eyebrow="Stewardship"
-        tone="info"
-        claim="Register to join the news bulletin, engagement rewards, and the onboarding fund."
-      >
-        <template #cta>
-          <a class="l-inline-notice__cta" href="#settings"
-            >Register in Settings</a
-          >
-        </template>
-      </LInlineNotice>
-      <LInlineNotice
-        v-if="showFundsNotice"
-        label="Funds notice"
-        eyebrow="Low balance"
-        tone="warning"
-        claim="Your spendable balance is below your vote amount. Receive Lotus to vote again."
-      />
-    </div>
-    <!-- The 42px nav: the four destinations at equal widths, the active page
-         underlined with the 2px rule the mockup draws -->
-    <nav
-      data-testid="panel-nav"
-      aria-label="Workspace"
-      class="flex h-[42px] shrink-0 items-stretch border-b border-border px-1.5"
-    >
-      <a
-        v-for="item in nav"
-        :key="item.href"
-        :href="item.href"
-        :aria-current="item.active ? 'page' : undefined"
-        class="flex flex-1 items-center justify-center border-b-2 pt-0.5 text-xs font-medium"
-        :class="
-          item.active
-            ? 'border-content text-content'
-            : 'border-transparent text-content-muted'
-        "
-      >
-        {{ item.label }}
-      </a>
-    </nav>
-    <!-- The page region: the mockup's main row, scrolling under the fixed
-         chrome. The dense scope is restated here because the published shell
-         carried it and the pages read its density tokens. -->
+    <!-- The migration gate (DEV-764): the panel renders no nav, notice
+         band, or pages, and loads no wallet state, while a v1 migration
+         marker is pending -->
     <main
+      v-if="gate === 'pending'"
       class="panel-page min-h-0 flex-1 px-3.5 pt-3 pb-3.5"
       data-density="dense"
     >
-      <component :is="activeComponent" />
+      <PanelMigrationGate />
     </main>
+    <template v-else-if="gate === 'ready'">
+      <!-- The notice band (DEV-648): the whole-panel notices, anchored above
+           the nav, below the topbar, the placement the mockup's frames draw -->
+      <div
+        v-if="showNoticeBand"
+        class="flex flex-col gap-2 px-5 py-[var(--density-row-py)]"
+        data-testid="panel-notices"
+      >
+        <LInlineNotice
+          v-if="showRegistrationNotice"
+          label="Registration notice"
+          eyebrow="Stewardship"
+          tone="info"
+          claim="Register to join the news bulletin, engagement rewards, and the onboarding fund."
+        >
+          <template #cta>
+            <a class="l-inline-notice__cta" href="#settings"
+              >Register in Settings</a
+            >
+          </template>
+        </LInlineNotice>
+        <LInlineNotice
+          v-if="showFundsNotice"
+          label="Funds notice"
+          eyebrow="Low balance"
+          tone="warning"
+          claim="Your spendable balance is below your vote amount. Receive Lotus to vote again."
+        />
+      </div>
+      <!-- The 42px nav: the four destinations at equal widths, the active page
+           underlined with the 2px rule the mockup draws -->
+      <nav
+        data-testid="panel-nav"
+        aria-label="Workspace"
+        class="flex h-[42px] shrink-0 items-stretch border-b border-border px-1.5"
+      >
+        <a
+          v-for="item in nav"
+          :key="item.href"
+          :href="item.href"
+          :aria-current="item.active ? 'page' : undefined"
+          class="flex flex-1 items-center justify-center border-b-2 pt-0.5 text-xs font-medium"
+          :class="
+            item.active
+              ? 'border-content text-content'
+              : 'border-transparent text-content-muted'
+          "
+        >
+          {{ item.label }}
+        </a>
+      </nav>
+      <!-- The page region: the mockup's main row, scrolling under the fixed
+           chrome. The dense scope is restated here because the published shell
+           carried it and the pages read its density tokens. -->
+      <main
+        class="panel-page min-h-0 flex-1 px-3.5 pt-3 pb-3.5"
+        data-density="dense"
+      >
+        <component :is="activeComponent" />
+      </main>
+    </template>
   </div>
 </template>
 <!--
