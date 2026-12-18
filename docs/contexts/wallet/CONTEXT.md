@@ -1,6 +1,6 @@
 # Wallet context contract
 
-**Last updated:** 2026-12-17 (v1 migration marker, DEV-670)
+**Last updated:** 2026-12-17 (wallet handler migration guards, DEV-765)
 
 ## Responsibility
 
@@ -52,8 +52,12 @@ sees key material or signs anything.
   background stores (key storage parity, ADR-0003). The v1-to-v2 migration
   marker `local:migration:completed` is the one new key; the migration
   screen and lifecycle detection only read the v1 keys, never rewrite or
-  delete them, the content script gates its vote strip on the marker, and
-  the side panel gates its shell and wallet-touching pages on the marker.
+  delete them, the content script gates its vote strip on the marker, the
+  side panel gates its shell and wallet-touching pages on the marker, and
+  the background refuses key reveal, send, and consolidation calls while
+  the gate is pending. The restore handler stays open for the popup
+  recovery path when a marker write fails, and the wallet state read is
+  documented exempt.
 
 ## Invariants
 

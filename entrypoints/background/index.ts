@@ -79,12 +79,20 @@ export default defineBackground({
     /**
      * Load the signing key from the wallet manager
      */
-    walletMessaging.onMessage('popup:loadSigningKey', ({ sender }) => {
+    walletMessaging.onMessage('popup:loadSigningKey', async ({ sender }) => {
       validateMessageSender(sender.id)
+      if (await migrationStore.needsMigration()) {
+        throw new Error(
+          'The wallet migration must finish before loading the signing key.',
+        )
+      }
       return walletManager.signingKey
     })
     /**
-     * Initialize the seed phrase for the wallet manager
+     * Initialize the seed phrase for the wallet manager.
+     * Left unguarded: the popup recovery import path on the migration
+     * screen reaches this handler while the marker is still absent after
+     * a failed marker write.
      */
     walletMessaging.onMessage(
       'popup:initializeWallet',
@@ -112,7 +120,11 @@ export default defineBackground({
       },
     )
     /**
-     * Load the wallet state from the wallet manager
+     * Load the wallet state from the wallet manager.
+     * Exempt from the migration guard: read-only UI state with no key
+     * material or mutation path, and no surface calls it while the
+     * migration is pending (the popup gate reads its summary from the
+     * stores and the panel blocks its reads behind its own gate).
      */
     walletMessaging.onMessage('popup:loadWalletState', ({ sender }) => {
       try {
@@ -123,17 +135,27 @@ export default defineBackground({
       }
     })
     /**
-     * Check if the wallet needs to be consolidated
+     * Check if the wallet needs to be consolidated. Guarded while the
+     * migration is pending: no surface needs the read-only flag until the
+     * gate clears.
      */
-    walletMessaging.onMessage('popup:needsUtxoConsolidation', ({ sender }) => {
-      try {
+    walletMessaging.onMessage(
+      'popup:needsUtxoConsolidation',
+      async ({ sender }) => {
         validateMessageSender(sender.id)
-        return walletManager.needsUtxoConsolidation
-      } catch (e) {
-        console.error('error during "popup:needsUtxoConsolidation"', e)
-        return false
-      }
-    })
+        if (await migrationStore.needsMigration()) {
+          throw new Error(
+            'The wallet migration must finish before checking whether the wallet needs consolidation.',
+          )
+        }
+        try {
+          return walletManager.needsUtxoConsolidation
+        } catch (e) {
+          console.error('error during "popup:needsUtxoConsolidation"', e)
+          return false
+        }
+      },
+    )
     /**
      * Consolidate the wallet's UTXO set. A success answers the txids,
      * whose empty array means nothing needed consolidating; a failure
@@ -143,6 +165,11 @@ export default defineBackground({
     walletMessaging.onMessage('popup:defragWallet', async ({ sender }) => {
       try {
         validateMessageSender(sender.id)
+        if (await migrationStore.needsMigration()) {
+          throw new Error(
+            'The wallet migration must finish before consolidating the wallet.',
+          )
+        }
         return (await walletManager.handlePopupDefragWallet(
           undefined,
         )) as string[]
@@ -161,6 +188,11 @@ export default defineBackground({
     walletMessaging.onMessage('popup:sendLotus', async ({ sender, data }) => {
       try {
         validateMessageSender(sender.id)
+        if (await migrationStore.needsMigration()) {
+          throw new Error(
+            'The wallet migration must finish before sending Lotus.',
+          )
+        }
         const txid = (await walletManager.handlePopupSendLotus(data)) as string
         console.log(
           `successfully sent ${data.outValue} sats to ${data.outAddress}`,
@@ -225,7 +257,9 @@ export default defineBackground({
       return voteLedgerStore.getEntries()
     })
     /**
-     * Get the 20-byte P2PKH (scriptPayload) from the wallet manager
+     * Get the 20-byte P2PKH (scriptPayload) from the wallet manager.
+     * Exempt from the migration guard: public address data only, with no
+     * key material or wallet mutation.
      */
     walletMessaging.onMessage(
       'content-script:getScriptPayload',
@@ -245,8 +279,13 @@ export default defineBackground({
      * Load the seed phrase from the wallet manager
      */
     walletMessaging.onMessage('popup:loadSeedPhrase', async ({ sender }) => {
+      validateMessageSender(sender.id)
+      if (await migrationStore.needsMigration()) {
+        throw new Error(
+          'The wallet migration must finish before revealing the recovery phrase.',
+        )
+      }
       try {
-        validateMessageSender(sender.id)
         return walletManager.seedPhrase
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } catch (e: any) {

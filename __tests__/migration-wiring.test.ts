@@ -84,6 +84,70 @@ describe('the background lifecycle detection', () => {
   })
 })
 
+describe('the background wallet handler guards (DEV-765)', () => {
+  /** The handler registration source between two message keys */
+  function handlerBetween(from: string, to: string): string {
+    return between(BACKGROUND_INDEX, `'${from}'`, `'${to}'`)
+  }
+
+  const guardedHandlers: Array<[string, string]> = [
+    ['popup:loadSigningKey', 'popup:initializeWallet'],
+    ['popup:needsUtxoConsolidation', 'popup:defragWallet'],
+    ['popup:defragWallet', 'popup:sendLotus'],
+    ['popup:sendLotus', 'content-script:submitRankVote'],
+  ]
+
+  for (const [from, to] of guardedHandlers) {
+    it(`refuses ${from} while the migration is pending`, () => {
+      const handler = handlerBetween(from, to)
+      expect(handler).toContain('migrationStore.needsMigration()')
+      expect(handler).toContain('The wallet migration must finish before')
+    })
+  }
+
+  it('refuses the recovery phrase reveal while the migration is pending', () => {
+    const handler = between(
+      BACKGROUND_INDEX,
+      "'popup:loadSeedPhrase'",
+      '// Load wallet state',
+    )
+    expect(handler).toContain('migrationStore.needsMigration()')
+    expect(handler).toContain(
+      'The wallet migration must finish before revealing the recovery phrase.',
+    )
+  })
+
+  it('documents the read-only wallet state exemption', () => {
+    const handler = between(
+      BACKGROUND_INDEX,
+      'Load the wallet state from the wallet manager.',
+      'popup:needsUtxoConsolidation',
+    )
+    expect(handler).toContain('Exempt from the migration guard')
+    expect(handler).not.toContain('needsMigration()')
+  })
+
+  it('keeps the restore handler open for the recovery import path', () => {
+    const handler = between(
+      BACKGROUND_INDEX,
+      'Initialize the seed phrase for the wallet manager.',
+      'popup:loadWalletState',
+    )
+    expect(handler).toContain('popup recovery import path')
+    expect(handler).not.toContain('needsMigration()')
+  })
+
+  it('documents the public script payload exemption', () => {
+    const handler = between(
+      BACKGROUND_INDEX,
+      'Get the 20-byte P2PKH (scriptPayload) from the wallet manager.',
+      'popup:loadSeedPhrase',
+    )
+    expect(handler).toContain('Exempt from the migration guard')
+    expect(handler).not.toContain('needsMigration()')
+  })
+})
+
 describe('the popup surface gate', () => {
   it('resolves the migration surface from the seed phrase and the marker', () => {
     const startSurface = between(
