@@ -24,13 +24,15 @@ const CHALLENGE: BlockDataSig = { blockhash: '11'.repeat(32), blockheight: '1234
 const INSTANCE_ID = 'ab'.repeat(32)
 const SCRIPT_PAYLOAD = 'cd'.repeat(20)
 const STORED_HEADER = 'stored-header'
-const SUMMARY = {
+const SUMMARY_ROW = {
   firstSeen: '2026-12-01T00:00:00Z',
   lastSeen: '2026-12-12T00:00:00Z',
   scriptPayload: SCRIPT_PAYLOAD,
   totalSats: '700000000',
   totalVotes: 7,
 }
+/** The wire shape: the endpoint always answers an array of summaries */
+const SUMMARY = [SUMMARY_ROW]
 
 /** A deps object whose collaborators record every round */
 function makeDeps(
@@ -84,14 +86,21 @@ const unauthorized = (challenge: string | null) => {
 }
 
 describe('fetchGlanceStats', () => {
-  it('returns the summary on the stored header and never retries', async () => {
+  it('returns the summary array on the stored header and never retries', async () => {
     const { deps, calls, parseChallenge, storeAuthorizationHeader } = makeDeps([
       Promise.resolve(SUMMARY),
     ])
-    await expect(fetchGlanceStats(deps)).resolves.toEqual(SUMMARY)
+    const result = await fetchGlanceStats(deps)
+    expect(Array.isArray(result)).toBe(true)
+    expect(result).toEqual(SUMMARY)
     expect(calls).toEqual([{ authorization: STORED_HEADER }])
     expect(parseChallenge).not.toHaveBeenCalled()
     expect(storeAuthorizationHeader).not.toHaveBeenCalled()
+  })
+
+  it('returns the empty array when the wallet has no activity in the window', async () => {
+    const { deps } = makeDeps([Promise.resolve([])])
+    await expect(fetchGlanceStats(deps)).resolves.toEqual([])
   })
 
   it('answers a 401 challenge with a signed header and retries once', async () => {

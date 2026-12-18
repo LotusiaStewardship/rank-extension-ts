@@ -84,6 +84,11 @@ describe('formatMemberSinceFigure', () => {
     )
   })
 
+  it('renders Not yet for a ready summary with no usable date', () => {
+    expect(formatMemberSinceFigure('ready', undefined)).toBe('Not yet')
+    expect(formatMemberSinceFigure('ready', '')).toBe('Not yet')
+  })
+
   it('renders the quiet placeholder while backend stats are unavailable', () => {
     for (const status of ['loading', 'offline', 'error'] as const) {
       const figure = formatMemberSinceFigure(status, '2026-12-12T12:00:00Z')

@@ -155,7 +155,7 @@ beforeEach(() => {
   walletSend.mockReset()
   walletSend.mockResolvedValue(undefined)
   fetchGlanceStatsMock.mockReset()
-  fetchGlanceStatsMock.mockResolvedValue(BACKEND_SUMMARY)
+  fetchGlanceStatsMock.mockResolvedValue([BACKEND_SUMMARY])
   classifyStatsFailureMock.mockClear()
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText },
@@ -394,7 +394,7 @@ describe('the glance activity card states', () => {
 describe('the glance reads the local ledger through the background', () => {
   it('shows the local ledger totals with an unregistered wallet despite zero backend stats', async () => {
     panelSend.mockResolvedValue(LOCAL_ENTRIES)
-    fetchGlanceStatsMock.mockResolvedValue(BACKEND_SUMMARY)
+    fetchGlanceStatsMock.mockResolvedValue([BACKEND_SUMMARY])
     const root = mount(Glance, {
       address: ADDRESS,
       balance: { total: '0', spendable: '0' },
@@ -410,6 +410,24 @@ describe('the glance reads the local ledger through the background', () => {
     expect(rows['Lotus burned']).toBe('300 XPI')
     expect(rows['Member since']).toBe(MEMBER_SINCE)
     expect(root.textContent).not.toContain('No votes yet.')
+    expect(root.textContent).not.toContain('Stats unavailable')
+  })
+
+  it('renders Member since as Not yet when the summary array is empty', async () => {
+    panelSend.mockResolvedValue(LOCAL_ENTRIES)
+    fetchGlanceStatsMock.mockResolvedValue([])
+    const root = mount(Glance, {
+      address: ADDRESS,
+      balance: { total: '0', spendable: '0' },
+      scriptPayload: 'cd'.repeat(20),
+    })
+    await vi.waitFor(() => {
+      expect(root.textContent).toContain('Votes cast')
+    })
+    const rows = keyValueRows(root)
+    expect(rows['Votes cast']).toBe('2')
+    expect(rows['Member since']).toBe('Not yet')
+    expect(rows['Member since']).not.toBe('Unavailable')
     expect(root.textContent).not.toContain('Stats unavailable')
   })
 
@@ -445,7 +463,7 @@ describe('the glance reads the local ledger through the background', () => {
   it('retries the backend stats from the failure panel and restores Member since', async () => {
     panelSend.mockResolvedValue(LOCAL_ENTRIES)
     fetchGlanceStatsMock.mockRejectedValueOnce(new TypeError('fetch failed'))
-    fetchGlanceStatsMock.mockResolvedValueOnce(BACKEND_SUMMARY)
+    fetchGlanceStatsMock.mockResolvedValueOnce([BACKEND_SUMMARY])
     const consoleError = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined)

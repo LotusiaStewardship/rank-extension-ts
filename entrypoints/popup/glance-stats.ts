@@ -56,21 +56,21 @@ export type GlanceStatsDeps = {
 }
 
 /**
- * Fetch the wallet activity summary, retrying a rejected header once
+ * Fetch the wallet activity summary list, retrying a rejected header once
  * through the BlockDataSig challenge round
  * @param deps - The endpoint, the stored header, and the challenge collaborators
- * @returns The wallet activity summary
+ * @returns The wallet activity summaries; the endpoint always answers an array
  * @throws {TypeError} When the network itself fails: the glance's offline signal
  * @throws {StatsChallengeError} When the API answers but no summary comes back
  */
 export const fetchGlanceStats = async (
   deps: GlanceStatsDeps,
-): Promise<GlanceStats> => {
+): Promise<GlanceStats[]> => {
   const fetchJson = deps.fetchJson ?? authorizedFetch
   const attempt = (header: string) =>
     fetchJson(deps.url, { Authorization: header })
   try {
-    return (await attempt(deps.authorizationHeader)) as GlanceStats
+    return (await attempt(deps.authorizationHeader)) as GlanceStats[]
   } catch (rejection) {
     // the network failing is the offline signal; pass it through untouched
     if (rejection instanceof TypeError) {
@@ -91,7 +91,7 @@ export const fetchGlanceStats = async (
     )
     await deps.storeAuthorizationHeader?.(header)
     try {
-      return (await attempt(header)) as GlanceStats
+      return (await attempt(header)) as GlanceStats[]
     } catch (retryRejection) {
       if (retryRejection instanceof TypeError) {
         throw retryRejection

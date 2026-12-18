@@ -5,7 +5,8 @@
  * burned come from the local own-vote ledger; the backend stats summary
  * only supplies the Member since date, and while that request is
  * unavailable the date renders a quiet placeholder rather than a zero or
- * "Not yet". The four states stay coherent: loading skeleton, ready rows
+ * "Not yet"; a ready summary with no entry in the window renders "Not yet".
+ * The four states stay coherent: loading skeleton, ready rows
  * or the ledger-keyed empty state, and the backend stats failure panel
  * for offline or error with its retry affordance, while the local ledger
  * totals keep standing beside it.

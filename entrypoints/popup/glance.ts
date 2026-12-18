@@ -13,7 +13,7 @@
  */
 import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
 
-/** The backend wallet summary the RANK API stats endpoint answers with */
+/** One entry of the wallet summary array the RANK API stats endpoint answers with */
 export type GlanceStats = {
   firstSeen: string
   lastSeen: string

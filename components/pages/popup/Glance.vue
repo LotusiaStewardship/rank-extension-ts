@@ -120,7 +120,7 @@ async function loadStats(): Promise<void> {
     return
   }
   try {
-    stats.value = await fetchGlanceStats({
+    const summaries = await fetchGlanceStats({
       url: statsSummaryUrl(DEFAULT_RANK_API, instanceId.value, props.scriptPayload),
       authorizationHeader: authorizationHeader.value,
       instanceId: instanceId.value,
@@ -139,6 +139,9 @@ async function loadStats(): Promise<void> {
         authorizationHeader.value = header
       },
     })
+    // The endpoint always answers an array; an empty window has no summary,
+    // which renders the ready "Not yet" line
+    stats.value = summaries[0] ?? null
     statsStatus.value = 'ready'
   } catch (e) {
     statsStatus.value = classifyStatsFailure(e)
