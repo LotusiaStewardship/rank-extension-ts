@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 /**
- * The onboarding vote amount step (DEV-634, mockup frame 11): the
+ * The onboarding vote amount step (mockup frame 11): the
  * presets, the custom amount with its XPI unit, and the burn policy line.
  * Every Endorse and Flag burns the same amount either direction. The
  * parent owns the value and the write, and the shell's pinned footer
- * owns the Back and Continue actions (DEV-652).
+ * owns the Back and Continue actions.
  */
 /** Modules */
 import { VOTE_AMOUNT_PRESETS } from './state'

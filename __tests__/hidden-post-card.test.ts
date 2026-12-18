@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The hidden-post card's label and control (DEV-662).
+ * The hidden-post card's label and control.
  *
  * The hidden post is replaced, not judged: the card's one sentence names
  * the reader's own setting ("Hidden by your settings"), never the post's

@@ -1,11 +1,11 @@
 <script lang="ts" setup>
 /**
- * The popup shell (DEV-632): the glance's chrome, header and footer
+ * The popup shell: the glance's chrome, header and footer
  * pinned, body scrollable, one scroll and no tabs. The glance is the
- * home surface; Receive and Give open their subpages (DEV-643, mockup
+ * home surface; Receive and Give open their subpages (mockup
  * frames 32-39) and a quiet link returns. The Open workspace footer
- * button replaces the floating link the base carried as a placeholder
- * (DEV-629). The first run (DEV-634) opens on the onboarding flow
+ * button replaces the floating link the base carried as a placeholder.
+ * The first run opens on the onboarding flow
  * instead of the glance; an existing wallet skips the flow and the
  * glance's backup reminder covers an unconfirmed backup.
  */
@@ -153,7 +153,7 @@ async function startSurface(): Promise<void> {
  * Applies the provided wallet state to the Vue refs for runtime operation.
  * Restoring a seed phrase re-runs this with the new phrase. Consolidation
  * is user-invoked from the workspace settings (the popup carries no
- * settings affordance in v2; DEV-631 owns the workspace settings page).
+ * settings affordance in v2; the workspace settings page owns it).
  * Initialization never defragments the wallet.
  * @param seedPhrase The optional seed phrase to restore the wallet from
  */

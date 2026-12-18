@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The onboarding import step (DEV-634, mockup frame 08; DEV-647): twelve
+ * The onboarding import step (mockup frame 08): twelve
  * individual word fields in the frame's chrome, each word checked against
  * the BIP39 English wordlist as it is entered. A wrong word marks its
  * field and stays; a correct word hands focus to the next field. The
@@ -8,7 +8,7 @@
  * in `state.ts`, so the mnemonic check is written once. A quiet paste
  * path stays beside the grid for 15, 18, 21, and 24 word phrases, so a
  * v1 import is never lost. The Back and Import wallet actions live in
- * the shell's pinned footer (DEV-652). The pattern is lotus-web-wallet's
+ * the shell's pinned footer. The pattern is lotus-web-wallet's
  * restore modal, on the extension's own markup.
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'

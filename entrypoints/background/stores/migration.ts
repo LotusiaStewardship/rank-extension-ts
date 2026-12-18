@@ -1,5 +1,5 @@
 /**
- * The v1-to-v2 migration marker and read-only v1 summary (DEV-670).
+ * The v1-to-v2 migration marker and read-only v1 summary.
  *
  * `local:migration:completed` is the one new key this gate adds: it
  * distinguishes a migrated or fresh-installed wallet from an upgraded v1

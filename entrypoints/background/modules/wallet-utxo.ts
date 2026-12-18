@@ -1,5 +1,5 @@
 /**
- * Pure UTXO-cache helpers for the wallet manager (DEV-557)
+ * Pure UTXO-cache helpers for the wallet manager
  *
  * The cache is keyed `${txid}_${outIdx}`; mempool outputs are cached at
  * height -1 until a `Confirmed` websocket event pins their block height.

@@ -1,5 +1,5 @@
 /**
- * Friendly lines for chronik and lotusd node reasons (DEV-646)
+ * Friendly lines for chronik and lotusd node reasons
  *
  * A rejected broadcast or an unreachable chronik arrives at the UI as a
  * raw message string: the background message handlers answer a failed
@@ -25,7 +25,7 @@
  * have landed.
  *
  * Consumers: the rank strip's failure Details, the panel's Give error,
- * and the Give page's failure Details once DEV-643 lands. The raw reason
+ * and the Give page's failure Details. The raw reason
  * always stays available under Details; the friendly line never replaces
  * a ruled headline.
  */

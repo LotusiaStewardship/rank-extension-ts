@@ -1,6 +1,6 @@
 /**
  * The chain-anchor gate: stored-MTP signal, offline fallback, and the two
- * activation instants per network (DEV-507 / DEV-520 / DEV-669)
+ * activation instants per network
  *
  * Each send resolves two gates against two instants — the fork id
  * (replay protection) and the chain anchor (split-marker rule). The
@@ -77,7 +77,7 @@ afterEach(() => {
   setChainAnchorTipStateSource(null)
 })
 
-// ─── The stored-MTP read (DEV-669: storage-backed, no network) ──────────
+// ─── The stored-MTP read (storage-backed, no network) ──────────
 
 describe('chainAnchorMtp reads the stored tip block state', () => {
   it('returns the node-served median-time-past exactly (no client-side median)', async () => {

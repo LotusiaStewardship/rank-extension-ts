@@ -1,5 +1,5 @@
 /**
- * Unit: authorizedFetch, the wrapper the Home page's stats flow uses (DEV-559)
+ * Unit: authorizedFetch, the wrapper the Home page's stats flow uses
  *
  * On success it returns the response body; on 401 it throws the response
  * Headers object so the caller can read the WWW-Authenticate BlockDataSig

@@ -1,5 +1,5 @@
 /**
- * Shared characterization fixtures (DEV-556).
+ * Shared characterization fixtures.
  *
  * A fresh WalletManager per scenario. The manager's private helpers are
  * class-field arrow functions bound at construction, so a helper grabbed

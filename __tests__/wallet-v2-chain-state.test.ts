@@ -1,5 +1,5 @@
 /**
- * The wallet manager's chain state (DEV-669)
+ * The wallet manager's chain state
  *
  * The manager holds the RAM copy of the tip block state (tip height,
  * hash, timestamp, and chronik's node-served median-time-past), persists

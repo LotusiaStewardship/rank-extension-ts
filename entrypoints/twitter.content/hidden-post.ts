@@ -5,7 +5,7 @@
  */
 
 /**
- * The hidden-post card's DOM mechanics (DEV-662), pure and unit testable.
+ * The hidden-post card's DOM mechanics, pure and unit testable.
  *
  * Auto-hide keeps the post target in the DOM and blanks its contents
  * instead of removing the element, so thread structure survives the hide:

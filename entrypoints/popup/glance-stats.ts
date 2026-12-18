@@ -1,10 +1,10 @@
 /**
- * The glance's stats fetch (DEV-632).
+ * The glance's stats fetch.
  *
  * The RANK API answers the wallet summary request with 401 plus a
  * `WWW-Authenticate: BlockDataSig` challenge when the stored authorization
  * header is stale. This composition runs the one retry round the stats
- * auth (DEV-559) defines: answer the challenge with a freshly signed
+ * auth defines: answer the challenge with a freshly signed
  * header, retry once, and hand the popup either the summary or a failure
  * it can classify:
  *

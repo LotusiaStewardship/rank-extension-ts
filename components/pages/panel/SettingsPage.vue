@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The Settings page (DEV-631): the recovery phrase reveal behind its
+ * The Settings page: the recovery phrase reveal behind its
  * warning, the restore form whose action stays disabled until the phrase
  * validates, the user-invoked wallet consolidation, the Stewardship
  * registration with its opt-in and opt-out, the appearance mode toggle,
@@ -43,7 +43,7 @@ const version = shallowRef('')
 const { consolidating, resultMessage, consolidationError, consolidate } =
   useConsolidation()
 /**
- * The v1 migration gate (DEV-764): the recovery phrase, restore, and
+ * The v1 migration gate: the recovery phrase, restore, and
  * registration actions refuse while the shared pending condition stands,
  * and the page's reads wait for the marker.
  */
@@ -204,7 +204,7 @@ async function optOut(): Promise<void> {
       </p>
     </header>
 
-    <!-- Ruled sections (DEV-651): the mockup's settings-group framing, a top
+    <!-- Ruled sections: the mockup's settings-group framing, a top
          hairline in --border-strong and a mono uppercase head, in place of
          boxed cards -->
     <section class="border-t border-border-strong pt-2">
@@ -340,7 +340,7 @@ async function optOut(): Promise<void> {
             {{ registered ? 'Registered' : 'Not registered' }}
           </LBadge>
           <!-- The mockup draws Opt out as an accent link, not a button
-               (DEV-651); the handler runs on click, navigation prevented -->
+; the handler runs on click, navigation prevented -->
           <LLink v-if="registered" href="#settings" data-testid="opt-out-link" @click.prevent="optOut">
             Opt out
           </LLink>

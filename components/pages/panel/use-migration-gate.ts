@@ -1,5 +1,5 @@
 /**
- * The panel pages' v1 migration gate (DEV-764): every wallet-touching
+ * The panel pages' v1 migration gate: every wallet-touching
  * page reads migrationStore.needsMigration() before mounting its wallet
  * reads or accepting an action, and follows the marker while open so a
  * completed migration unlocks the page in place. A failed read keeps the

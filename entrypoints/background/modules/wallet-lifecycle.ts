@@ -1,5 +1,5 @@
 /**
- * Chronik websocket keep-alive supervisor (DEV-557)
+ * Chronik websocket keep-alive supervisor
  *
  * The background service worker's websocket can sit in CLOSED or CLOSING
  * while the client's own auto-reconnect stalls, and a service worker that

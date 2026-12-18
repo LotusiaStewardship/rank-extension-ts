@@ -1,5 +1,5 @@
 /**
- * Unit: Give form validation state (DEV-559)
+ * Unit: Give form validation state
  *
  * The rebuilt Give page renders from the pure results in
  * entrypoints/popup/give-form.ts. The v1 semantics are pinned here:

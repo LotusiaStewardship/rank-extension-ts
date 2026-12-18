@@ -1,5 +1,5 @@
 /**
- * The wallet's serialized event queue (DEV-557)
+ * The wallet's serialized event queue
  *
  * Every websocket event, popup-driven operation, and periodic
  * reconciliation enters one FIFO queue. A queued handler runs to full

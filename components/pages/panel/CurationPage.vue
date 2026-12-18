@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The Curation page (DEV-631, DEV-644): the rules that decide what this
+ * The Curation page: the rules that decide what this
  * browser blurs. The vote amount with its presets, the blur and hide
  * switches, the hide sub-fields (rank threshold with its XPI unit and
  * sign, and only-hide-if-flagged), the positive-vote exemption switch,

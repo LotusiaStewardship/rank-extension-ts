@@ -1,5 +1,5 @@
 /**
- * The rebuilt wallet's serialized event queue (DEV-557)
+ * The rebuilt wallet's serialized event queue
  *
  * Pins the drain contract: strict FIFO, one handler at a time (a handler
  * runs to full completion, awaits included, before the next starts),

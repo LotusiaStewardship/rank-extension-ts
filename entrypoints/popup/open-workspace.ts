@@ -1,5 +1,5 @@
 /**
- * The Open workspace affordance (DEV-629)
+ * The Open workspace affordance
  *
  * The Chrome side panel is the workspace surface. Firefox keeps the popup
  * only: it has no sidePanel API, so the affordance reports whether it can

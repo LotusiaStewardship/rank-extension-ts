@@ -1,5 +1,5 @@
 /**
- * Formatting for the side panel's figures, dates, and addresses (DEV-631).
+ * Formatting for the side panel's figures, dates, and addresses.
  *
  * Pure string work, extracted so the pages stay template-thin and the
  * formats stay unit testable: the ledger rows, the stat tiles, and the

@@ -1,8 +1,8 @@
 /**
- * The host avatar badge (DEV-635)
+ * The host avatar badge
  *
  * The ring and dot around a profile's avatar are host-page chrome whose one
- * input is the user's own-vote ledger (DEV-629): a neutral ring until the
+ * input is the user's own-vote ledger: a neutral ring until the
  * wallet's own vote on a post by that profile, a colored ring plus a dot
  * after, per profile. These tests pin the pure state derivation in
  * utils/avatar-badge.ts, the two accessible sentences, and the stylesheet
@@ -79,7 +79,7 @@ describe('avatarBadgeStateForProfile', () => {
   })
 
   it('an append re-derives the badge: neutral before the entry, revealed after', () => {
-    // The realtime contract the ledger watcher serves (DEV-635, DEV-659):
+    // The realtime contract the ledger watcher serves:
     // the background appends on cast success, and the next derivation pass
     // over the grown ledger reads the new state
     expect(avatarBadgeStateForProfile(LEDGER, 'n.vale')).toBe('neutral')

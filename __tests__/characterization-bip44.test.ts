@@ -1,5 +1,5 @@
 /**
- * Characterization: BIP44 derivation (DEV-556)
+ * Characterization: BIP44 derivation
  *
  * Pins the wallet's derivation as the unmodified v1 code behaves, before
  * the W2 rebuild touches it. The derivation path is hardcoded to

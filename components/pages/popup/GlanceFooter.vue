@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The glance footer (DEV-632): one full-width primary action pinned above
+ * The glance footer: one full-width primary action pinned above
  * the price line. A funded wallet opens the workspace; an empty one
  * offers Receive and Give with a quiet Open workspace link. The browser
  * guard holds: Firefox has no side panel, so every workspace affordance

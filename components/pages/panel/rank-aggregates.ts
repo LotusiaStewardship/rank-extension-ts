@@ -1,5 +1,5 @@
 /**
- * The Overview page's revealed aggregates (DEV-631).
+ * The Overview page's revealed aggregates.
  *
  * Each ledger row carries the revealed aggregate for the one target the
  * user's own vote created: the row exists because the user voted, and the

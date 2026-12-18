@@ -41,11 +41,11 @@ export type WalletState = {
   balance: WalletBalance
   tipHeight: WxtStorageValueNumber
   tipHash: WxtStorageValueString
-  /** Timestamp of the tip block (DEV-669 chain state) */
+  /** Timestamp of the tip block */
   tipTimestamp: WxtStorageValueNumber
   /**
-   * Median-time-past of the last 11 blocks, served by chronik per block
-   * (DEV-669 chain state); the chain-anchor gate reads the stored value
+   * Median-time-past of the last 11 blocks, served by chronik per block;
+   * the chain-anchor gate reads the stored value
    */
   medianTimestamp: WxtStorageValueNumber
 }
@@ -60,7 +60,7 @@ export type UIWalletState = Omit<
   | 'xPrivkey'
   | 'signingKey'
   // The tip block's own timestamp and the node-served median-time-past
-  // are chain-internal (DEV-669 gate input), never rendered by the UI
+  // are chain-internal, never rendered by the UI
   | 'tipTimestamp'
   | 'medianTimestamp'
 >
@@ -86,7 +86,7 @@ export const DefaultWalletState: WalletState = {
 class WalletStore {
   private wxtStorageItems: Record<keyof WalletState, WxtStorageItem>
   /**
-   * Confirmation that the user backed up the recovery phrase (DEV-632).
+   * Confirmation that the user backed up the recovery phrase.
    * Deliberately outside `wxtStorageItems`: it is not wallet state, so the
    * wholesale wallet saves and loads must never carry it. The popup reads
    * it for the backup reminder; the onboarding flow writes it.
@@ -161,7 +161,7 @@ class WalletStore {
           init: () => '',
         },
       ),
-      // DEV-669 chain state: the tip block's own timestamp and chronik's
+      // Chain state: the tip block's own timestamp and chronik's
       // node-served median-time-past, persisted so the chain-anchor gate
       // reads storage through the manager instead of the network.
       tipTimestamp: storage.defineItem<WxtStorageValueNumber>(
@@ -211,7 +211,7 @@ class WalletStore {
     return this.wxtStorageItems.tipHash
   }
   /**
-   * The backup confirmation flag's storage item (DEV-632). The popup reads
+   * The backup confirmation flag's storage item. The popup reads
    * and watches it for the backup reminder; the onboarding flow writes it.
    * @returns {WxtStorageItemBoolean}
    */
@@ -226,7 +226,7 @@ class WalletStore {
     return (await this.backupConfirmedItem.getValue()) ?? false
   }
   /**
-   * Write the backup confirmation flag (DEV-634). The onboarding flow
+   * Write the backup confirmation flag. The onboarding flow
    * sets it once the user confirmed the backup; the glance's backup
    * reminder reads the same flag and clears.
    * @param confirmed - The new confirmation state

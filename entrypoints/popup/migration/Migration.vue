@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The v1 migration gate screen (DEV-670): the one screen an upgrading v1
+ * The v1 migration gate screen: the one screen an upgrading v1
  * user sees before anything else. It gates the popup entirely: no back
  * link, no tabs, one Continue that writes the marker only and never
  * routes through `popup:initializeWallet`, so a failure leaves the v1

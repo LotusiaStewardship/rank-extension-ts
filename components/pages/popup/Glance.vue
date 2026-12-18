@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The glance (DEV-632, DEV-766): the popup's one scroll. The wallet card,
+ * The glance: the popup's one scroll. The wallet card,
  * the user's own activity totals, the registration status, and the
  * notices the states add: the backup reminder (the wallet's backup flag
  * is unset) and the offline notice (warning tone) when the backend stats
@@ -205,7 +205,7 @@ onMounted(async () => {
       tone="warning"
       claim="Back up your recovery phrase before you receive Lotus."
     />
-    <!-- The offline notice carries the warning tone (DEV-632 ruling) -->
+    <!-- The offline notice carries the warning tone -->
     <LInlineNotice
       v-if="statsStatus === 'offline'"
       label="Connection"

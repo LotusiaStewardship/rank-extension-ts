@@ -1,6 +1,6 @@
 /**
  * Characterization: instance identity, proof-of-work, and the
- * BlockDataSig authorization header (DEV-556)
+ * BlockDataSig authorization header
  *
  * Two halves of the instance registration surface:
  *
@@ -13,7 +13,7 @@
  * the WWW-Authenticate BlockDataSig challenge (blockhash then blockheight,
  * exactly two parameters) and the base64 Authorization payload
  * `<json>:::<signature>` with a 420-block freshness window. The parser
- * decodes the builder's base64 form, so a built header round-trips (DEV-559;
+ * decodes the builder's base64 form, so a built header round-trips;
  * v1's parser read the raw pre-base64 form and could never parse a real
  * header). The wire form is unchanged from v1.
  *
@@ -106,7 +106,7 @@ describe('Authorization header build and parse', () => {
     expect(decoded).toBe(`${authDataStr}:::sig123`)
   })
 
-  it('round-trips: the parser decodes what the builder encoded (DEV-559 fix)', () => {
+  it('round-trips: the parser decodes what the builder encoded', () => {
     // Former pinned sharp edge: v1's parser read the raw pre-base64 form, so
     // a real built header could never be parsed back. The fix decodes the
     // base64 payload before splitting on the delimiter; the wire form is
@@ -210,7 +210,7 @@ describe('WWW-Authenticate challenge parse (BlockDataSig)', () => {
     ).toBeNull()
   })
 
-  it('an 11-digit blockheight parses in full (DEV-559 fix)', () => {
+  it('an 11-digit blockheight parses in full', () => {
     // Former pinned sharp edge: the parameter regex matched \d{1,10}, so the
     // first ten digits became the height and the trailing digit was dropped
     // without any error. The digit run is now matched in full.

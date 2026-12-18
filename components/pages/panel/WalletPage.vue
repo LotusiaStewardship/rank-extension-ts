@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The Wallet page (DEV-631): the balance hero with the address, its QR,
+ * The Wallet page: the balance hero with the address, its QR,
  * and copy; the Receive and Give forms; the consolidation card; and the
  * known-transactions empty state. The forms reuse the popup Give rules so
  * the two surfaces cannot disagree about what a valid send is.
@@ -63,7 +63,7 @@ let modeObserver: MutationObserver | undefined
 const { consolidating, resultMessage, consolidationError, consolidate } =
   useConsolidation()
 /**
- * The v1 migration gate (DEV-764): the consolidation read waits for the
+ * The v1 migration gate: the consolidation read waits for the
  * shared pending condition, and every wallet action re-checks it before
  * messaging the background.
  */
@@ -90,7 +90,7 @@ const usableRequestAmount = computed(() => {
     ? amount.toLocaleString('en-US', { maximumFractionDigits: 6 })
     : ''
 })
-/** The Give error's friendly line (DEV-646); the raw reason stays under Details */
+/** The Give error's friendly line; the raw reason stays under Details */
 const friendlyGiveError = computed(() => friendlyNodeReason(giveError.value))
 /** The Give amount field's validation, truncating overlong fractions in place */
 const outValueStatus = shallowRef<FieldStatus>(undefined)

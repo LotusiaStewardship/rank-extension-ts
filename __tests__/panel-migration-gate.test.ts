@@ -1,5 +1,5 @@
 /**
- * Unit: the side panel migration gate decisions and copy (DEV-764).
+ * Unit: the side panel migration gate decisions and copy.
  *
  * The panel shell and its wallet-touching pages read the same pending
  * condition as the popup and content script: a stored seed phrase with

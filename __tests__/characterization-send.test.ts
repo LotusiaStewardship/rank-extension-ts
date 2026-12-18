@@ -1,10 +1,10 @@
 /**
- * Characterization: send fee and change semantics (DEV-556, gate DEV-630)
+ * Characterization: send fee and change semantics
  *
  * Pins how the wallet builds a plain Lotus send at 2 sat/byte: a payout
  * output to the recipient, a change output to the wallet, and the ADR 004
  * split marker last — but only while the chain-anchor and split-marker
- * rule is active (DEV-630): the pre-activation node rejects the marker's
+ * rule is active: the pre-activation node rejects the marker's
  * -2 output (bad-txns-vout-negative), so an inactive gate sends payout
  * plus change with no marker at all. The change value is identical on
  * both sides (the SDK computes it from the pre-marker estimate); only
@@ -160,7 +160,7 @@ describe('fee absorption and the dust edge', () => {
   })
 })
 
-describe('the split-marker activation gate (DEV-630)', () => {
+describe('the split-marker activation gate', () => {
   it('pre-activation: no marker output, change last, verify passes', async () => {
     // The fixture's override pins the gate inactive, which is what the
     // live wallet resolves to while the split-marker activation instant
@@ -212,7 +212,7 @@ describe('needsUtxoConsolidation', () => {
   it('is false even with 2000 dust UTXOs (the pop loop caps the estimate first)', () => {
     // Pinned sharp edge: the consolidation trigger compares the popped
     // shape against WALLET_MAX_TX_SIZE, so a wallet drowning in UTXOs
-    // never reports needing consolidation. DEV-559 decision (W4): the
+    // never reports needing consolidation. The
     // trigger stays unwired on purpose; consolidation is user-invoked
     // from the popup's Settings page.
     const { wm } = managerWithUtxos(

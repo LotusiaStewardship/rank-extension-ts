@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The blurred-post overlay's label and control (DEV-635), and the frame 29
- * cover it draws (DEV-653).
+ * The blurred-post overlay's label and control, and the frame 29
+ * cover it draws.
  *
  * The blurred post is covered, not judged: the overlay's one sentence names
  * the reader's own setting ("Hidden by your settings"), never the post's
@@ -84,7 +84,7 @@ describe('BlurredPostOverlay renders', () => {
   })
 })
 
-describe('BlurredPostOverlay draws the frame 29 cover (DEV-653)', () => {
+describe('BlurredPostOverlay draws the frame 29 cover', () => {
   it('renders one inset cover button, not a floating offset box', async () => {
     const el = await mountOverlay(() => {})
     const button = el.querySelector('button')

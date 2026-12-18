@@ -1,5 +1,5 @@
 /**
- * UTXO-cache helpers of the rebuilt wallet (DEV-557)
+ * UTXO-cache helpers of the rebuilt wallet
  *
  * Pins coinbase maturity exactly as consensus requires: 100
  * confirmations, boundary included; a coinbase still in the mempool

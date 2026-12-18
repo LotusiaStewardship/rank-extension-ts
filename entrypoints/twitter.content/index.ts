@@ -160,7 +160,7 @@ const ISLAND_TAGS = new Set([
  * The content script runs at `document_end`, which guarantees the DOM has finished parsing but
  * not that a page's root element exists yet: on a live timeline `div#react-root` has been
  * observed to return an empty set at parse end, and an unguarded observer then calls
- * `MutationObserver.observe(undefined, ...)`, which crashes the entire content script (DEV-400).
+ * `MutationObserver.observe(undefined, ...)`, which crashes the entire content script.
  * Returns the winning selector with its element, or `null` when the timeout expires, so the
  * caller can bail out with a diagnosable error instead.
  */
@@ -228,8 +228,8 @@ export default defineContentScript({
     console.log('[rank] our wallet ID for API requests:', SCRIPT_PAYLOAD)
     /**
      * Whether the v1-to-v2 migration marker has landed. Votes gate on the
-     * same condition as the popup: an initialized wallet and the marker
-     * (DEV-670); a v1 upgrade stays locked until Continue writes it.
+     * same condition as the popup: an initialized wallet and the marker;
+     * a v1 upgrade stays locked until Continue writes it.
      */
     let MIGRATION_COMPLETED = await migrationStore.getCompleted()
     /** The wallet's spendable balance, in satoshis, as last reported */
@@ -238,7 +238,7 @@ export default defineContentScript({
     ).spendable
     /**
      * The own-vote ledger snapshot, loaded once here and kept fresh by the
-     * ledger watcher below (DEV-659). The strip's reveal derives from it
+     * ledger watcher below. The strip's reveal derives from it
      * synchronously, so a fresh page renders a prior vote revealed without
      * waiting for the backend to re-index, and a successful cast reveals
      * the moment the background appends the vote.
@@ -256,7 +256,7 @@ export default defineContentScript({
     const OVERLAY_UIS = new WeakMap<HTMLElement, OverlayUi>()
     /**
      * Hidden-post cards mounted per auto-hidden post, keyed by the hidden
-     * post's target element (DEV-662).
+     * post's target element.
      */
     const HIDDEN_CARD_UIS = new WeakMap<HTMLElement, OverlayUi>()
     /**
@@ -276,7 +276,7 @@ export default defineContentScript({
     /**
      * Shadow hosts whose island tokens pair to X's rendered theme: the
      * rank strips and the blurred-post overlays. The hidden-post card
-     * stays off this set; its pairing is DEV-662's scope.
+     * stays off this set; the hidden-post card keeps its own pairing.
      */
     const THEMED_HOSTS = new Set<HTMLElement>()
     /**
@@ -296,7 +296,7 @@ export default defineContentScript({
     const ISLAND_CLEANUPS = new Map<HTMLElement, () => void>()
     /**
      *  Which surface this page speaks. Assigned at attach time: `app` when the logged-in
-     *  React root appears, `guest` when only server-rendered post articles do (DEV-402).
+     *  React root appears, `guest` when only server-rendered post articles do.
      */
     let mode: SurfaceMode = 'app'
     /**
@@ -377,8 +377,8 @@ export default defineContentScript({
       if (!setting) return
       SETTINGS.autoHideIfDownvoted = setting.value === 'true'
     })
-    // The own-vote ledger is the reveal source for the avatar badge (DEV-629,
-    // DEV-635) and for the strip (DEV-659): the background appends it the
+    // The own-vote ledger is the reveal source for the avatar badge and
+    // for the strip: the background appends it the
     // instant a cast succeeds, before the rank API re-indexes. One watcher
     // serves both consumers: take the fresh ledger, recompute every live
     // strip island (the casting island carries its reveal from here on, and
@@ -441,7 +441,7 @@ export default defineContentScript({
     // The page speaks one of two DOM families. The logged-in app renders into
     // `div#react-root`; a logged-out (guest) page is server-rendered and only
     // carries post articles. Wait bounded for either, then branch on which
-    // appeared (DEV-402). The selectors are named in the error so a stale
+    // appeared. The selectors are named in the error so a stale
     // selector is diagnosable.
     const attachRoot = await waitForFirstSelector([
       SELECTOR.Container.root,
@@ -475,7 +475,7 @@ export default defineContentScript({
     // halo) starts on X's own theme rather than waiting for a change.
     refreshTheme()
     // Process every post already in the document BEFORE the observer attaches.
-    // This is DEV-402's root cause fix: a server-rendered page carries its posts
+    // This is the guest-surface root cause fix: a server-rendered page carries its posts
     // at parse end, no mutation ever announces them, so an observer-only script
     // never processed logged-out articles. The sweep is synchronous, so nothing
     // can slip in between the sweep and the observe call.
@@ -644,7 +644,7 @@ export default defineContentScript({
     /**
      * Process every guest post article found under `scope` (which may be one
      * itself). Guests carry no action rows or testid avatars, so the vote
-     * controls and badge legs of the pipeline are app-only (DEV-402 deferral).
+     * controls and badge legs of the pipeline are app-only.
      * @param scope
      */
     function processGuestArticles(scope: Element): void {
@@ -662,7 +662,7 @@ export default defineContentScript({
      * link, mount the rank strip in its read-only guest state, then apply
      * the same reputation pipeline the app posts get. Guest pages carry no
      * action rows or testid avatars, so the strip anchors to the article
-     * itself and the badge leg of the pipeline stays app-only (DEV-402).
+     * itself and the badge leg of the pipeline stays app-only.
      * @param article
      */
     async function processGuestArticle(article: HTMLElement): Promise<void> {
@@ -716,7 +716,7 @@ export default defineContentScript({
       profileId: string,
       postId: string,
     ): Promise<void> {
-      // A hidden post carries no strip (DEV-662): showing the post remounts
+      // A hidden post carries no strip: showing the post remounts
       // it with its normal behavior
       const hiddenTarget = resolvePostTarget(article)
       if (hiddenTarget && isPostHidden(hiddenTarget)) {
@@ -766,7 +766,7 @@ export default defineContentScript({
           position: 'inline',
           anchor,
           // below the action row on the app; the article's last child on
-          // guest pages, where no action row exists (DEV-402)
+          // guest pages, where no action row exists
           append: mode === 'app' ? 'after' : 'last',
           isolateEvents: true,
           // Closed root: WXT's default is open, which would let page
@@ -795,7 +795,7 @@ export default defineContentScript({
         ui.mount()
         ACTIVE_STRIPS.set(ui.shadowHost, island)
         registerIslandCleanup(ui)
-        // the mount is async, so the post can have been hidden under it (DEV-662):
+        // the mount is async, so the post can have been hidden under it:
         // the strip never renders on a hidden post, and the show path remounts it.
         // The disposer drops the registries and the island itself.
         const mountedTarget = resolvePostTarget(article)
@@ -901,12 +901,12 @@ export default defineContentScript({
       island: StripIslandState,
     ): Promise<void> {
       // A vote action stays closed until the wallet is initialized and the
-      // migration marker lands (DEV-670); the locked strip already refuses,
+      // migration marker lands; the locked strip already refuses,
       // this is the handler's own gate.
       if (!SCRIPT_PAYLOAD || !MIGRATION_COMPLETED) {
         return
       }
-      // The recorded vote reads the same way the strip derives it (DEV-659):
+      // The recorded vote reads the same way the strip derives it:
       // the ledger first, so a second press on the recorded direction stays
       // a no-op even while the backend postMeta is still stale
       const recorded = voteDirectionForStrip(
@@ -1311,7 +1311,7 @@ export default defineContentScript({
     /**
      * Hide or unhide the post target according to the auto-hide settings and
      * the author's cached reputation. Hiding replaces the post's contents
-     * with the hidden-post card (DEV-662): the element stays in the DOM, so
+     * with the hidden-post card: the element stays in the DOM, so
      * thread structure survives, and the card's show control restores the
      * contents in place. A show the reader asked for outranks the settings
      * for this page view.
@@ -1363,7 +1363,7 @@ export default defineContentScript({
       return true
     }
     /**
-     * Hide the post target in place (DEV-662): the element stays in the
+     * Hide the post target in place: the element stays in the
      * thread, the host-effects stylesheet blanks its contents under the
      * hidden state class, and the hidden-post card island renders in their
      * place. The rank strip island, if one mounted, does not survive the
@@ -1403,7 +1403,7 @@ export default defineContentScript({
         })
     }
     /**
-     * Show a hidden post again (DEV-662): the blanked contents render in
+     * Show a hidden post again: the blanked contents render in
      * place, the card unmounts, and the rank strip island returns with its
      * normal behavior. Called from the card's show control, which records
      * the reveal first, and from the unhide path when the settings no
@@ -1429,7 +1429,7 @@ export default defineContentScript({
     /**
      * Take a hidden post's rank strip island down and release its anchor,
      * so the strip neither renders nor remounts while the post stays
-     * hidden (DEV-662). The island can still be mounting when this runs;
+     * hidden. The island can still be mounting when this runs;
      * the mount's own post-mount check disposes it in that race.
      * @param element - the post target
      * @param postId
@@ -1449,7 +1449,7 @@ export default defineContentScript({
       }
     }
     /**
-     * Bring the rank strip island back for a shown post (DEV-662). The hide
+     * Bring the rank strip island back for a shown post. The hide
      * released the anchor, so the mount is fresh; the mount re-checks the
      * hidden state itself, and a post without an anchor costs nothing.
      * @param element - the post target
@@ -1468,7 +1468,7 @@ export default defineContentScript({
     }
     /**
      * Mount the hidden-post card widget for `element` inside its own shadow
-     * root (DEV-662), the blurred-post overlay's mount pattern: one shadow
+     * root, the blurred-post overlay's mount pattern: one shadow
      * host per hidden post, appended as the post target's last child, where
      * the host-effects stylesheet leaves it the only visible content.
      * @param element
@@ -1620,7 +1620,7 @@ export default defineContentScript({
       }
     }
     /**
-     * Mount the blurred-post overlay widget for `element` inside its own shadow root (DEV-245).
+     * Mount the blurred-post overlay widget for `element` inside its own shadow root.
      *
      * One mount per injected widget: WXT hosts the widget in a custom element appended as the
      * last child of `element`, the exact position the old `document.createElement` button took.
@@ -1661,7 +1661,7 @@ export default defineContentScript({
           // The overlay's tokens pair to X's rendered theme on the same
           // class pair the strip hosts carry, so the cover resolves its
           // wash, hairline, and text from X's theme, never the OS scheme
-          // (DEV-653). The set membership rides the island cleanup below,
+          //. The set membership rides the island cleanup below,
           // so a removed post leaves the watcher loop.
           THEMED_HOSTS.add(shadowHost)
           applyThemeToHost(shadowHost)
@@ -1730,8 +1730,8 @@ export default defineContentScript({
       dispose()
     }
     /**
-     * Set the ledger-derived badge state on the gathered avatar containers
-     * (DEV-635). Avatars are grouped per profile, and each group reads one
+     * Set the ledger-derived badge state on the gathered avatar containers.
+     * Avatars are grouped per profile, and each group reads one
      * state off the own-vote ledger: neutral until the wallet's own paid
      * vote on a post by that profile, revealed after (the reveal is per
      * profile). No reputation fetch happens here; the ledger is the badge's

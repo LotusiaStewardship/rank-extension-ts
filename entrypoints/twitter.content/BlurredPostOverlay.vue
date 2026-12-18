@@ -8,7 +8,7 @@
  * The blurred-post overlay widget (Shadow Overlay context, ADR-006). Mounted once per blurred
  * post, inside that post's own shadow root. The model has no blur component, so this composes
  * plain elements only: a neutral label sentence and an underlined reveal control over a plain
- * button element, drawn as frame 29's cover (DEV-653): an inset sheet over the blurred post,
+ * button element, drawn as frame 29's cover: an inset sheet over the blurred post,
  * a 62% translucent wash of the paired background, a 28% muted hairline, 8px radius. The
  * label never judges the post; it names the reader's own setting. The host carries X's
  * rendered theme as the token contract's `dark`/`light` classes (the same pair the strip

@@ -1,5 +1,5 @@
 /**
- * Characterization: UTXO consolidation chunking (DEV-556, gate DEV-630)
+ * Characterization: UTXO consolidation chunking
  *
  * Pins how the wallet defragments: it gathers every SPENDABLE UTXO whose
  * value is at or below RANK_OUTPUT_MIN_VALUE (100 XPI), splits them into
@@ -10,7 +10,7 @@
  * boundary). A chunk whose total cannot cover its own fee is skipped
  * silently; above-threshold and immature coinbase UTXOs are never
  * gathered; the split marker closes every chunk only while the
- * chain-anchor rule is active (DEV-630: the node rejects the -2 output
+ * chain-anchor rule is active (the node rejects the -2 output
  * pre-activation); each chunk is verified before broadcast.
  *
  * Reference: entrypoints/background/modules/wallet.ts (consolidateUtxos)
@@ -78,7 +78,7 @@ describe('consolidateUtxos chunking', () => {
     expect(records.length).toBe(2)
     expect(records[0]!.inputs).toBe(600)
     expect(records[1]!.inputs).toBe(1)
-    // The fixture pins the gate inactive (DEV-630), so no marker closes
+    // The fixture pins the gate inactive, so no marker closes
     // either chunk; the self-send absorbs the chunk's own fee, still
     // budgeted from the marker-inclusive estimate (500*600 = 300000 in,
     // 122240 back, fee 177760 — the marker's 34 bytes become fee
@@ -134,7 +134,7 @@ describe('consolidateUtxos chunking', () => {
     expect(spentInputs.length).toBe(2)
   })
 
-  it('post-activation: every chunk closes with the split marker (DEV-630)', async () => {
+  it('post-activation: every chunk closes with the split marker', async () => {
     const { wm } = managerWithUtxos([
       { value: '500' },
       { value: '400' },

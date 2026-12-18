@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Render: the panel pages (DEV-631), the shell's notice band (DEV-648),
- * and the composed 58/42 shell chrome (DEV-650).
+ * Render: the panel pages, the shell's notice band,
+ * and the composed 58/42 shell chrome.
  *
  * The Overview gate mounts the page once per contract state and proves the
  * state's expression renders: the region panel for loading, empty, error,
@@ -23,8 +23,8 @@
  * disabled-until-valid rule and the About version; the Curation gate pins
  * the sub-fields' dependency on the hide toggle, the ratio sub-field's
  * dependency on the positive-vote exemption switch, and the Saved flash.
- * The ready gate also pins the merged ledger's render (DEV-660): one row
- * per post, reading the re-cast's latest values. The DEV-651 anatomy gate
+ * The ready gate also pins the merged ledger's render: one row
+ * per post, reading the re-cast's latest values. The anatomy gate
  * pins the mockup's type and framing where the pages carry it: the serif
  * 26px/500 page titles, the Overview stats as the joined hairline grid
  * (not LStat cards), the verb chips' 9% tinted fills, the curly-quoted
@@ -32,8 +32,8 @@
  * 13px wallet hero figure, the ink-inversion presets and switches, the
  * Settings ruled sections with their mono uppercase heads and the Opt out
  * link, and the state panels' raised Retry buttons. The Wallet page's
- * consolidation gate (DEV-658) pins the failed defrag surfacing as the
- * friendly DEV-646 line with the raw reason under Details, and the empty
+ * consolidation gate pins the failed defrag surfacing as the
+ * friendly line with the raw reason under Details, and the empty
  * success line standing only for the genuine no-outputs case. No copy may
  * carry an em dash.
  */
@@ -372,7 +372,7 @@ describe('OverviewPage renders every contract state', () => {
         })
         expect(el.textContent).toContain('Votes not updated.')
         expect(el.textContent).toContain('Retry')
-        // The retry action carries the default raised treatment (DEV-651)
+        // The retry action carries the default raised treatment
         const retry = Array.from(el.querySelectorAll('button')).find(
           button => button.textContent!.trim() === 'Retry',
         )
@@ -483,7 +483,7 @@ describe('OverviewPage renders ready', () => {
     )
     expect(el.textContent).toContain(memberSince)
     expect(el.textContent).toContain('100 XPI')
-    // DEV-651 anatomy: the serif 26px/500 page title, the stats as the
+    // The page anatomy: the serif 26px/500 page title, the stats as the
     // mockup's joined hairline grid (four raised cells in one bordered
     // tile, mono values), and the endorse chip's 9% tinted fill
     const title = el.querySelector('h1')!
@@ -560,7 +560,7 @@ describe('OverviewPage renders ready', () => {
   })
 
   it('renders one row per post when the ledger holds a merged re-cast', async () => {
-    // The store merges a re-cast in place (DEV-660): the panel sees one
+    // The store merges a re-cast in place: the panel sees one
     // entry per post, carrying the latest direction and amount
     const fetchMock = vi.fn(fetchOk({ votesPositive: 24, votesNegative: 3 }))
     vi.stubGlobal('fetch', fetchMock)
@@ -945,7 +945,7 @@ describe('WalletPage renders', () => {
     expect(el.textContent).toContain('No transactions yet.')
     expect(el.textContent).toContain('Your output set is already consolidated.')
     expect(el.querySelector('[data-state="empty"]')).toBeTruthy()
-    // DEV-651: the serif 26px/500 title and the mono text-3xl/500 hero figure
+    // The serif 26px/500 title and the mono text-3xl/500 hero figure
     const title = el.querySelector('h1')!
     expect(title.className).toContain('font-serif')
     expect(title.className).toContain('text-[26px]')
@@ -1012,7 +1012,7 @@ describe('WalletPage renders', () => {
     expect(el.textContent).not.toContain('\u2014')
   })
 
-  it('surfaces a failed defrag as the friendly line with the raw reason under Details (DEV-658)', async () => {
+  it('surfaces a failed defrag as the friendly line with the raw reason under Details', async () => {
     stubFetch([])
     walletSend.mockImplementation(async (type: string) => {
       if (type === 'popup:needsUtxoConsolidation') {
@@ -1042,7 +1042,7 @@ describe('WalletPage renders', () => {
     ) as HTMLButtonElement
     expect(consolidateButton.textContent!.trim()).toBe('Consolidate')
     consolidateButton.click()
-    // the friendly DEV-646 line, not the empty success line, not the raw words
+    // the friendly line, not the empty success line, not the raw words
     await vi.waitFor(() => {
       expect(card.textContent).toContain(
         'The coins backing the transaction do not cover the amount plus the fee. Nothing was spent.',
@@ -1104,7 +1104,7 @@ describe('WalletPage renders', () => {
     expect(el.textContent).not.toContain('\u2014')
   })
 
-  it('keeps the empty success line for the genuine no-outputs defrag (DEV-658)', async () => {
+  it('keeps the empty success line for the genuine no-outputs defrag', async () => {
     stubFetch([])
     walletSend.mockImplementation(async (type: string) => {
       if (type === 'popup:needsUtxoConsolidation') {
@@ -1261,7 +1261,7 @@ describe('CurationPage renders', () => {
     await vi.waitFor(() => {
       expect(el.textContent).toContain('Vote amount')
     })
-    // DEV-651: the serif 26px/500 title and the ruled section framing
+    // The serif 26px/500 title and the ruled section framing
     const title = el.querySelector('h1')!
     expect(title.className).toContain('font-serif')
     expect(title.className).toContain('text-[26px]')

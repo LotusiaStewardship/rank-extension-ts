@@ -1,5 +1,5 @@
 /**
- * Unit: the glance's stats fetch and its failure classification (DEV-632).
+ * Unit: the glance's stats fetch and its failure classification.
  *
  * entrypoints/popup/glance-stats.ts runs the one BlockDataSig retry
  * round on the wallet summary request. Its contract is what the glance

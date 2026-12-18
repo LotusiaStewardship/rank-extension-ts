@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 /**
- * The onboarding welcome step (DEV-634, mockup frame 06): the one-line
+ * The onboarding welcome step (mockup frame 06): the one-line
  * promise and the two paths as choice rows. The footer price line lives
- * in the shell's pinned footer (DEV-652). One decision per screen; the
+ * in the shell's pinned footer. One decision per screen; the
  * choice is the screen.
  */
 /**

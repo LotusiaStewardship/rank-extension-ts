@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Render: the glance wallet card and the glance footer (DEV-632,
- * DEV-652, mockup frames 1 to 5), and the glance activity card with its
- * local-ledger and backend-stats sources (DEV-766). The balance figure
+ * Render: the glance wallet card and the glance footer (mockup frames 1
+ * to 5), and the glance activity card with its local-ledger and
+ * backend-stats sources. The balance figure
  * carries the mockup's display treatment, weight 500 with 1.05 leading
  * and -0.03em tracking, in the mono face. The copy affordance confirms
  * with the same visible polite status line the Wallet page uses, kept

@@ -1,5 +1,5 @@
 /**
- * The websocket keep-alive supervisor of the rebuilt wallet (DEV-557)
+ * The websocket keep-alive supervisor of the rebuilt wallet
  *
  * Pins the supervisor against a fake endpoint: a socket found CLOSED or
  * CLOSING is closed and reopened before the tick runs; an OPEN socket is

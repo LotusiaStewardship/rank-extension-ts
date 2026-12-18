@@ -1,5 +1,5 @@
 /**
- * Unit: the popup's Open workspace path (DEV-629, DEV-769)
+ * Unit: the popup's Open workspace path
  *
  * canOpenWorkspace reports where the affordance belongs: Chrome has the
  * side panel to open, Firefox keeps the popup only, so the affordance

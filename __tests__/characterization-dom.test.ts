@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Characterization: the vanilla DOM tables on saved fixtures (DEV-558)
+ * Characterization: the vanilla DOM tables on saved fixtures
  *
  * The rebuilt content script locates elements with the Selector table and
  * extracts data with the Parser table in entrypoints/twitter.content/dom.ts,

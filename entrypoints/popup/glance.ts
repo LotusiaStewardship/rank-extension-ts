@@ -1,5 +1,5 @@
 /**
- * The glance's pure display and state helpers (DEV-632, DEV-766).
+ * The glance's pure display and state helpers.
  *
  * The popup is a glance, not a workspace: the wallet card, the user's own
  * activity totals, the registration status, and the footer price, in one

@@ -1,5 +1,5 @@
 /**
- * Unit: the migration marker store and read-only summary (DEV-670).
+ * Unit: the migration marker store and read-only summary.
  *
  * `local:migration:completed` is a new storage item outside the wallet
  * state object: the popup migration gate writes it on Continue, fresh

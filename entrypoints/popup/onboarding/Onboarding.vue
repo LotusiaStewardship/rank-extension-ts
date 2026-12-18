@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The onboarding flow (DEV-634, DEV-652): the six-step first run the
+ * The onboarding flow: the six-step first run the
  * mockup draws at frames 6 to 12, replacing the first-run glance. The
  * shell owns the step strip, the caption, every write, and the pinned
  * footer row (the mockup's `auto/1fr/auto` grid): each step's actions

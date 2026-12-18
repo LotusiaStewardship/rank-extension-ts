@@ -1,5 +1,5 @@
 /**
- * Unit: the panel's appearance mode store (DEV-631).
+ * Unit: the panel's appearance mode store.
  *
  * The store owns the localStorage key the pre-paint script and the
  * Settings toggle share: reading degrades to system on anything unusable,

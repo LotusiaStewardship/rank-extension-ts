@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The side panel's migration gate notice (DEV-764): the same pending
+ * The side panel's migration gate notice: the same pending
  * condition and message stand wherever a panel surface blocks while a
  * v1 migration marker is absent.
  */

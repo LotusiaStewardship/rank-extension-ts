@@ -1,5 +1,5 @@
 /**
- * Unit: the v1-to-v2 migration gate decisions and summary rows (DEV-670).
+ * Unit: the v1-to-v2 migration gate decisions and summary rows.
  *
  * The gate condition is one rule shared by the popup surface, the
  * background lifecycle detection, and the content script's vote gate:

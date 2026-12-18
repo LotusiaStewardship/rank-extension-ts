@@ -1,5 +1,5 @@
 /**
- * The ADR 004 signing funnel for every wallet transaction (DEV-557)
+ * The ADR 004 signing funnel for every wallet transaction
  *
  * Every send, paid vote, and consolidation the wallet builds signs through
  * this one function, so the split-marker rules cannot be applied unevenly:
@@ -20,7 +20,7 @@
  *   funnel exposes no signature-hash parameter at all, no caller can
  *   request one either.
  *
- * The gate approach is the v1 patch line's (DEV-567): resolve both gates
+ * The gate approach is the v1 patch line's: resolve both gates
  * per send against their own instants, never a single shared instant, and
  * take the instants from the SDK's chain constants (utils/chain-anchor).
  *

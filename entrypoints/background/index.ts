@@ -33,7 +33,7 @@ export default defineBackground({
      */
     registerDashboardProtocol()
     /**
-     * The v1-to-v2 migration detection (DEV-670): on install the fresh
+     * The v1-to-v2 migration detection: on install the fresh
      * state has no v1 wallet, an update may carry one, and every browser
      * start re-checks the stored seed phrase against the marker.
      */
@@ -160,7 +160,7 @@ export default defineBackground({
      * Consolidate the wallet's UTXO set. A success answers the txids,
      * whose empty array means nothing needed consolidating; a failure
      * answers the `DefragFailure` shape with the raw reason, so the
-     * panel can tell the two apart (DEV-658).
+     * panel can tell the two apart.
      */
     walletMessaging.onMessage('popup:defragWallet', async ({ sender }) => {
       try {

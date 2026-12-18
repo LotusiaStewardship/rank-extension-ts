@@ -1,6 +1,5 @@
 /**
  * Characterization: RANK OP_RETURN outputs and the paid vote transaction
- * (DEV-556)
  *
  * Pins the v1 output shape the dashboard indexer and the explorer parse:
  * OP_RETURN, push4 "RANK", the sentiment opcode (positive OP_1, negative
@@ -186,7 +185,7 @@ describe('craftRankTx transaction shape', () => {
       String(RANK_OUTPUT_MIN_VALUE),
     )
     // Output order: paid rank, neutral rank, change to self. The fixture
-    // pins the gate inactive (DEV-630): the node rejects the marker's -2
+    // pins the gate inactive: the node rejects the marker's -2
     // output pre-activation (bad-txns-vout-negative), so no marker rides
     // the vote; the change value is what it is with the marker too (the
     // SDK computes it from the pre-marker estimate either way).
@@ -203,7 +202,7 @@ describe('craftRankTx transaction shape', () => {
     expect(spent.length).toBe(3)
   })
 
-  it('post-activation: the split marker rides last (DEV-630)', async () => {
+  it('post-activation: the split marker rides last', async () => {
     const { wm } = managerWithUtxos([
       { value: '40000000' },
       { value: '40000000' },
@@ -401,7 +400,7 @@ describe('craftRankTx gate interaction', () => {
     // setChainAnchorGateOverride({active:false}) is applied by the fixture;
     // today's wall clock is before the activation margin anyway, but the
     // override pins the state so this suite cannot start failing at the
-    // activation boundary. DEV-630: an inactive gate also means no split
+    // activation boundary. An inactive gate also means no split
     // marker, so the change output closes the vote.
     const { wm } = managerWithUtxos([{ value: '200000000' }])
     const craftRankTx = helper<

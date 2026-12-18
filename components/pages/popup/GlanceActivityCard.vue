@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The glance activity card (DEV-632, DEV-766): the user's own totals as a
+ * The glance activity card: the user's own totals as a
  * key/value ledger, never a chart and never a rank. Votes cast and Lotus
  * burned come from the local own-vote ledger; the backend stats summary
  * only supplies the Member since date, and while that request is

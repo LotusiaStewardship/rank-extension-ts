@@ -1,5 +1,5 @@
 /**
- * Unit: the BlockDataSig stats auth composition (DEV-559)
+ * Unit: the BlockDataSig stats auth composition
  *
  * entrypoints/popup/stats-auth.ts composes the challenge payload and the
  * base64 Authorization header the Home page sends to the RANK API after a

@@ -1,6 +1,5 @@
 /**
  * Split-marker exclusion through the extension's ws mempool-added path
- * (DEV-507)
  *
  * ADR 004 marker transactions end with a trailing output carrying -2
  * satoshis on the split marker P2PKH script. These tests drive the pure

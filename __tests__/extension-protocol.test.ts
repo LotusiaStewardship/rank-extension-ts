@@ -1,6 +1,5 @@
 /**
- * The extension side of the dashboard-extension protocol (ADR-0011,
- * DEV-533).
+ * The extension side of the dashboard-extension protocol (ADR-0011).
  *
  * These tests drive the pure protocol module
  * (utils/extension-protocol.ts) and pin the refusal matrix the

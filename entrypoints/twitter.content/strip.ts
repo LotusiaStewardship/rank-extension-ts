@@ -5,7 +5,7 @@
  */
 
 /**
- * The rank strip's state model (DEV-633), pure and unit testable.
+ * The rank strip's state model, pure and unit testable.
  *
  * `stripStateFromInputs` is the one mapping from everything the content
  * script knows about a post (the surface mode, wallet readiness, spendable

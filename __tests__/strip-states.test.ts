@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The rank strip's state model on synthetic posts (DEV-633)
+ * The rank strip's state model on synthetic posts
  *
  * The strip is the marginal note on X (frames 22 to 31 of the design
  * reference): `LVoteControl` sm plus `LRankSignalBar` in one 74px band,
@@ -12,9 +12,9 @@
  * error reduction that feeds the failure notice, and the two rulings that
  * shape the whole widget: only a first vote is blind, and a re-cast or a
  * failure preserves a prior reveal. The reveal's vote source itself is
- * pinned too (DEV-659): the own-vote ledger first, the persisted post
+ * pinned too: the own-vote ledger first, the persisted post
  * metadata as the fallback. The island theme contract is here as well
- * (DEV-653): the host class pair the strips and the blur overlays share,
+ *: the host class pair the strips and the blur overlays share,
  * and the content script's wiring that lands the pair on both, read from
  * the source because the entrypoint cannot be imported in a test.
  *
@@ -392,7 +392,7 @@ describe('applyThemeClassesToHost (the island host class pair)', () => {
   })
 })
 
-describe('the island theme wiring (the overlay pairs to X, DEV-653)', () => {
+describe('the island theme wiring (the overlay pairs to X)', () => {
   // The content entrypoint cannot be imported in a test: defining the
   // content script runs its storage reads and attach pass at module load.
   // Like the font contract tests, the wiring is pinned from the source.
@@ -634,7 +634,7 @@ describe('voteDirectionForStrip (ledger first, metadata fallback)', () => {
   })
 
   it('prefers the ledger while the not-yet-reindexed metadata disagrees', () => {
-    // The DEV-659 shape: the cast succeeded and the ledger holds the vote,
+    // The ledger-first shape: the cast succeeded and the ledger holds the vote,
     // while the backend postMeta still reads the other direction or nothing
     expect(
       voteDirectionForStrip(
@@ -653,7 +653,7 @@ describe('voteDirectionForStrip (ledger first, metadata fallback)', () => {
   })
 })
 
-describe('the strip reveal derives from the ledger (DEV-659)', () => {
+describe('the strip reveal derives from the ledger', () => {
   it('renders the vote-confirmed reveal from a ledger entry with no cached tally', () => {
     const voted = voteDirectionForStrip(
       [ledgerEntry({ direction: 'positive' })],

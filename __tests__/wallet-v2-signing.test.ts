@@ -1,5 +1,5 @@
 /**
- * Structural signing verification for the rebuilt wallet (DEV-557)
+ * Structural signing verification for the rebuilt wallet
  *
  * Proves the ADR 004 send path end to end without a network: the signing
  * funnel commits the network anchor exactly while the rules are active,

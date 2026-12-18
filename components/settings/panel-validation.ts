@@ -1,5 +1,5 @@
 /**
- * Pure validation for the panel's Curation and Settings forms (DEV-631).
+ * Pure validation for the panel's Curation and Settings forms.
  *
  * The panel pages render from these results; the module keeps no state of
  * its own so the rules stay unit testable outside the browser. The restore
