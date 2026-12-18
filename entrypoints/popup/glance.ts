@@ -1,16 +1,19 @@
 /**
- * The glance's pure display and state helpers (DEV-632).
+ * The glance's pure display and state helpers (DEV-632, DEV-766).
  *
  * The popup is a glance, not a workspace: the wallet card, the user's own
  * activity totals, the registration status, and the footer price, in one
  * scroll with no tabs (the Vote-to-Reveal ruling: own wallet, own totals,
- * own registration; no public ranks). Everything here is a pure function
- * of its inputs so the rendered states stay unit testable outside the
- * browser; the component that renders them lives in
+ * own registration; no public ranks). The activity totals come from the
+ * local own-vote ledger; the backend stats summary only supplies the
+ * Member since date. Everything here is a pure function of its inputs so
+ * the rendered states stay unit testable outside the browser; the
+ * component that renders them lives in
  * `components/pages/popup/Glance.vue`.
  */
+import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
 
-/** The wallet activity summary the RANK API stats endpoint answers with */
+/** The backend wallet summary the RANK API stats endpoint answers with */
 export type GlanceStats = {
   firstSeen: string
   lastSeen: string
@@ -20,10 +23,12 @@ export type GlanceStats = {
 }
 
 /**
- * The stats area's lifecycle: `loading` while the first request is in
+ * The backend stats lifecycle: `loading` while the first request is in
  * flight, `ready` once the summary is on screen, and the two failure
  * shapes the fetch contract produces: `offline` (the network itself
  * failed) and `error` (the API answered but no usable summary came back).
+ * It drives the Member since figure and the stats failure panel; the
+ * local ledger totals stand regardless of this lifecycle.
  */
 export type StatsStatus = 'loading' | 'ready' | 'offline' | 'error'
 
@@ -73,6 +78,36 @@ export const formatMemberSince = (firstSeen?: string): string => {
     day: 'numeric',
   })
 }
+
+/** The quiet placeholder the Member since figure carries while backend stats are unavailable */
+export const MEMBER_SINCE_UNAVAILABLE = 'Unavailable'
+
+/**
+ * Summarize the local own-vote ledger: one vote per recorded entry, and the
+ * sum of each entry's amount in satoshis as the burned total
+ * @param entries - The local own-vote ledger entries
+ * @returns The votes cast count and the burned total in satoshis
+ */
+export const summarizeLedger = (
+  entries: Pick<VoteLedgerEntry, 'amountSats'>[],
+): { votesCast: number; burnedSats: number } => ({
+  votesCast: entries.length,
+  burnedSats: entries.reduce((sum, entry) => sum + entry.amountSats, 0),
+})
+
+/**
+ * Format the Member since figure: the firstSeen date once the backend
+ * stats are ready, and a distinct quiet placeholder while the request is
+ * unavailable, never a zero or "Not yet" that would read as a value
+ * @param status - The backend stats lifecycle
+ * @param firstSeen - The ISO timestamp the stats endpoint answers with
+ * @returns The formatted date, `Not yet` for a ready summary with no date, or the quiet placeholder
+ */
+export const formatMemberSinceFigure = (
+  status: StatsStatus,
+  firstSeen?: string,
+): string =>
+  status === 'ready' ? formatMemberSince(firstSeen) : MEMBER_SINCE_UNAVAILABLE
 
 /**
  * True while the wallet holds no Lotus at all: the footer then offers

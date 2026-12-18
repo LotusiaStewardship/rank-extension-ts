@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
 /**
  * Render: the glance wallet card and the glance footer (DEV-632,
- * DEV-652, mockup frames 1 to 5). The balance figure carries the
- * mockup's display treatment, weight 500 with 1.05 leading and
- * -0.03em tracking, in the mono face. The copy affordance confirms
+ * DEV-652, mockup frames 1 to 5), and the glance activity card with its
+ * local-ledger and backend-stats sources (DEV-766). The balance figure
+ * carries the mockup's display treatment, weight 500 with 1.05 leading
+ * and -0.03em tracking, in the mono face. The copy affordance confirms
  * with the same visible polite status line the Wallet page uses, kept
  * beside the button's own label swap, and stands down after two
  * seconds. An empty wallet drops the card's buttons. The footer's
  * primary actions sit at 16px and its secondary action at 13px, the
- * mockup's button ladder.
+ * mockup's button ladder. The activity card's four states stay coherent
+ * with the local ledger as the votes and burned source: the loading
+ * skeleton, the ready rows, the ledger-keyed empty state, and the
+ * backend stats failure panel that keeps the ledger rows standing while
+ * Member since renders its quiet placeholder. The glance reads the
+ * ledger through `panel:getVoteLedger` and keeps the backend summary
+ * only for Member since.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -16,11 +23,91 @@ import { createApp, nextTick, h } from 'vue'
 import type { App } from 'vue'
 import GlanceWalletCard from '@/components/pages/popup/GlanceWalletCard.vue'
 import GlanceFooter from '@/components/pages/popup/GlanceFooter.vue'
+import GlanceActivityCard from '@/components/pages/popup/GlanceActivityCard.vue'
+import Glance from '@/components/pages/popup/Glance.vue'
+import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
+import type { GlanceStats } from '@/entrypoints/popup/glance'
+
+/** The background messaging the glance and the panel read the ledger through */
+const panelSend = vi.hoisted(() => vi.fn())
+const walletSend = vi.hoisted(() => vi.fn())
+/** The backend stats fetch the glance composes; the tests drive its outcome */
+const fetchGlanceStatsMock = vi.hoisted(() => vi.fn())
+const classifyStatsFailureMock = vi.hoisted(() =>
+  vi.fn((error: unknown) => (error instanceof TypeError ? 'offline' : 'error')),
+)
+
+vi.mock('@/entrypoints/background/messaging', () => ({
+  walletMessaging: { sendMessage: walletSend },
+  panelMessaging: { sendMessage: panelSend },
+}))
+
+vi.mock('@/entrypoints/background/stores/instance', () => ({
+  instanceStore: {
+    getInstanceId: vi.fn(async () => 'instance-id'),
+    getAuthorizationHeader: vi.fn(async () => ''),
+    getRegisterStatus: vi.fn(async () => false),
+    setAuthorizationHeader: vi.fn(async () => undefined),
+    instanceIdStorageItem: { watch: vi.fn(() => () => {}) },
+    registeredStorageItem: { watch: vi.fn(() => () => {}) },
+  },
+}))
+
+vi.mock('@/entrypoints/background/stores/wallet', () => ({
+  walletStore: {
+    getBackupConfirmed: vi.fn(async () => true),
+    backupConfirmedStorageItem: { watch: vi.fn(() => () => {}) },
+  },
+}))
+
+vi.mock('@/entrypoints/background/modules/instance', () => ({
+  InstanceTools: { parseAuthenticateHeader: vi.fn(() => null) },
+}))
+
+vi.mock('@/entrypoints/background/modules/wallet', () => ({
+  WalletTools: { signMessage: vi.fn(() => 'signature') },
+}))
+
+vi.mock('@/entrypoints/popup/glance-stats', () => ({
+  fetchGlanceStats: fetchGlanceStatsMock,
+  classifyStatsFailure: classifyStatsFailureMock,
+}))
 
 /** The characterization address from the BIP44 vectors */
 const ADDRESS = 'lotus_16PSJQrF8xbn6NmvRVM9sD12HvsyuQjLQNkQN6UG1'
 /** A funded wallet's total satoshis: 12,480 XPI */
 const TOTAL = '12480000000'
+
+/** The backend summary shape the glance only reads firstSeen from */
+const BACKEND_SUMMARY: GlanceStats = {
+  firstSeen: '2026-12-12T12:00:00Z',
+  lastSeen: '2026-12-12T12:00:00Z',
+  scriptPayload: 'cd'.repeat(20),
+  totalSats: '0',
+  totalVotes: 0,
+}
+
+/** Two local ledger votes: 100 and 200 XPI, 300 XPI burned in total */
+const LOCAL_ENTRIES: VoteLedgerEntry[] = [
+  {
+    postId: 'post-1',
+    profileId: 'wren',
+    direction: 'positive',
+    amountSats: 100_000_000,
+    targetExcerpt: 'The news bulletin goes to every new wallet.',
+    timestamp: '2026-12-12T00:00:00.000Z',
+    txid: 'aa'.repeat(32),
+  },
+  {
+    postId: 'post-2',
+    profileId: 'birch',
+    direction: 'negative',
+    amountSats: 200_000_000,
+    targetExcerpt: 'A second voted post.',
+    timestamp: '2026-12-12T01:00:00.000Z',
+    txid: 'bb'.repeat(32),
+  },
+]
 
 /** The clipboard write the copy affordance goes through */
 const writeText = vi.fn(async () => undefined)
@@ -50,8 +137,26 @@ async function settle(): Promise<void> {
   await nextTick()
 }
 
+/** The activity card's key/value rows, keyed by term */
+function keyValueRows(root: HTMLElement): Record<string, string> {
+  const rows: Record<string, string> = {}
+  for (const row of root.querySelectorAll('dl > div')) {
+    const term = row.querySelector('dt')?.textContent?.trim() ?? ''
+    const value = row.querySelector('dd')?.textContent?.trim() ?? ''
+    rows[term] = value
+  }
+  return rows
+}
+
 beforeEach(() => {
   writeText.mockClear()
+  panelSend.mockReset()
+  panelSend.mockResolvedValue([])
+  walletSend.mockReset()
+  walletSend.mockResolvedValue(undefined)
+  fetchGlanceStatsMock.mockReset()
+  fetchGlanceStatsMock.mockResolvedValue(BACKEND_SUMMARY)
+  classifyStatsFailureMock.mockClear()
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText },
     configurable: true,
@@ -60,6 +165,7 @@ beforeEach(() => {
 
 afterEach(() => {
   mountedApps.splice(0).forEach(app => app.unmount())
+  document.body.innerHTML = ''
 })
 
 describe('the glance wallet card (frames 1-5)', () => {
@@ -156,5 +262,183 @@ describe('the glance footer', () => {
     expect(receive.className).toContain('text-[16px]')
     expect(give.textContent?.trim()).toBe('Give')
     expect(give.className).toContain('text-[13px]')
+  })
+})
+
+/** The Member since date the ready backend summary renders */
+const MEMBER_SINCE = new Date(BACKEND_SUMMARY.firstSeen).toLocaleDateString(
+  'en-US',
+  { year: 'numeric', month: 'short', day: 'numeric' },
+)
+
+describe('the glance activity card states', () => {
+  it('renders the loading skeleton while either source is still pending', () => {
+    for (const scenario of [
+      { status: 'loading' as const, stats: null, entries: null },
+      { status: 'ready' as const, stats: BACKEND_SUMMARY, entries: null },
+    ]) {
+      const root = mount(GlanceActivityCard, scenario)
+      expect(root.querySelectorAll('.animate-pulse')).toHaveLength(3)
+      expect(root.querySelector('dl')).toBeNull()
+      expect(root.textContent).not.toContain('No votes yet.')
+      expect(root.textContent).not.toContain('Stats unavailable')
+    }
+  })
+
+  it('renders the ledger totals even when the backend summary answers zero', () => {
+    const root = mount(GlanceActivityCard, {
+      status: 'ready',
+      stats: { ...BACKEND_SUMMARY, totalSats: '0', totalVotes: 0 },
+      entries: LOCAL_ENTRIES,
+    })
+    const rows = keyValueRows(root)
+    expect(rows['Votes cast']).toBe('2')
+    expect(rows['Lotus burned']).toBe('300 XPI')
+    expect(rows['Member since']).toBe(MEMBER_SINCE)
+    expect(root.textContent).not.toContain('No votes yet.')
+    expect(root.textContent).not.toContain('Stats unavailable')
+  })
+
+  it('keys the empty state on the ledger, not on the backend stats', () => {
+    const root = mount(GlanceActivityCard, {
+      status: 'ready',
+      stats: { ...BACKEND_SUMMARY, totalSats: '800000000', totalVotes: 8 },
+      entries: [],
+    })
+    expect(root.textContent).toContain('No votes yet.')
+    expect(root.querySelector('dl')).toBeNull()
+  })
+
+  it('keeps the ledger rows standing offline and quiets Member since', () => {
+    const root = mount(GlanceActivityCard, {
+      status: 'offline',
+      stats: BACKEND_SUMMARY,
+      entries: LOCAL_ENTRIES,
+    })
+    const rows = keyValueRows(root)
+    expect(rows['Votes cast']).toBe('2')
+    expect(rows['Lotus burned']).toBe('300 XPI')
+    expect(rows['Member since']).toBe('Unavailable')
+    expect(rows['Member since']).not.toBe('Not yet')
+    expect(root.textContent).toContain('Stats unavailable')
+    expect(root.textContent).toContain('Retry')
+  })
+
+  it('keeps the ledger rows standing on a stats error, quiets Member since, and emits retry', async () => {
+    let retries = 0
+    const root = mount(GlanceActivityCard, {
+      status: 'error',
+      stats: BACKEND_SUMMARY,
+      entries: LOCAL_ENTRIES,
+      onRetry: () => {
+        retries += 1
+      },
+    })
+    const rows = keyValueRows(root)
+    expect(rows['Votes cast']).toBe('2')
+    expect(rows['Lotus burned']).toBe('300 XPI')
+    expect(rows['Member since']).toBe('Unavailable')
+    expect(rows['Member since']).not.toBe('Not yet')
+    const retry = [...root.querySelectorAll('button')].find(
+      button => button.textContent?.trim() === 'Retry',
+    ) as HTMLButtonElement
+    expect(retry).toBeTruthy()
+    retry.click()
+    await nextTick()
+    expect(retries).toBe(1)
+  })
+
+  it('keeps the ledger-keyed empty state beside the stats failure panel', () => {
+    const root = mount(GlanceActivityCard, {
+      status: 'offline',
+      stats: null,
+      entries: [],
+    })
+    expect(root.textContent).toContain('No votes yet.')
+    expect(root.textContent).toContain('Stats unavailable')
+    expect(root.textContent).toContain('Retry')
+  })
+})
+
+describe('the glance reads the local ledger through the background', () => {
+  it('shows the local ledger totals with an unregistered wallet despite zero backend stats', async () => {
+    panelSend.mockResolvedValue(LOCAL_ENTRIES)
+    fetchGlanceStatsMock.mockResolvedValue(BACKEND_SUMMARY)
+    const root = mount(Glance, {
+      address: ADDRESS,
+      balance: { total: '0', spendable: '0' },
+      scriptPayload: 'cd'.repeat(20),
+    })
+    await vi.waitFor(() => {
+      expect(root.textContent).toContain('Votes cast')
+    })
+    expect(panelSend).toHaveBeenCalledWith('panel:getVoteLedger', undefined)
+    expect(root.textContent).toContain('Not registered')
+    const rows = keyValueRows(root)
+    expect(rows['Votes cast']).toBe('2')
+    expect(rows['Lotus burned']).toBe('300 XPI')
+    expect(rows['Member since']).toBe(MEMBER_SINCE)
+    expect(root.textContent).not.toContain('No votes yet.')
+    expect(root.textContent).not.toContain('Stats unavailable')
+  })
+
+  it('shows the offline quiet Member since with a coherent offline notice while ledger totals stand', async () => {
+    panelSend.mockResolvedValue(LOCAL_ENTRIES)
+    fetchGlanceStatsMock.mockRejectedValue(new TypeError('fetch failed'))
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    try {
+      const root = mount(Glance, {
+        address: ADDRESS,
+        balance: { total: '0', spendable: '0' },
+        scriptPayload: 'cd'.repeat(20),
+      })
+      await vi.waitFor(() => {
+        expect(root.textContent).toContain('Stats unavailable')
+      })
+      const rows = keyValueRows(root)
+      expect(rows['Votes cast']).toBe('2')
+      expect(rows['Lotus burned']).toBe('300 XPI')
+      expect(rows['Member since']).toBe('Unavailable')
+      expect(rows['Member since']).not.toBe('Not yet')
+      expect(root.textContent).toContain(
+        'Showing your last known balance. Member since has not synced.',
+      )
+      expect(root.textContent).toContain('Retry')
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
+  it('retries the backend stats from the failure panel and restores Member since', async () => {
+    panelSend.mockResolvedValue(LOCAL_ENTRIES)
+    fetchGlanceStatsMock.mockRejectedValueOnce(new TypeError('fetch failed'))
+    fetchGlanceStatsMock.mockResolvedValueOnce(BACKEND_SUMMARY)
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    try {
+      const root = mount(Glance, {
+        address: ADDRESS,
+        balance: { total: '0', spendable: '0' },
+        scriptPayload: 'cd'.repeat(20),
+      })
+      await vi.waitFor(() => {
+        expect(root.textContent).toContain('Stats unavailable')
+      })
+      expect(keyValueRows(root)['Votes cast']).toBe('2')
+      const retry = [...root.querySelectorAll('button')].find(
+        button => button.textContent?.trim() === 'Retry',
+      ) as HTMLButtonElement
+      expect(retry).toBeTruthy()
+      retry.click()
+      await vi.waitFor(() => {
+        expect(keyValueRows(root)['Member since']).toBe(MEMBER_SINCE)
+      })
+      expect(fetchGlanceStatsMock).toHaveBeenCalledTimes(2)
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 })

@@ -1,26 +1,35 @@
 <script lang="ts" setup>
 /**
- * The glance (DEV-632): the popup's one scroll. The wallet card, the
- * user's own activity totals, the registration status, and the notices
- * the states add: the backup reminder (the wallet's backup flag is
- * unset) and the offline notice (warning tone) when the stats could not
- * reach the network. Vote-to-Reveal ruling: own wallet, own totals, own
+ * The glance (DEV-632, DEV-766): the popup's one scroll. The wallet card,
+ * the user's own activity totals, the registration status, and the
+ * notices the states add: the backup reminder (the wallet's backup flag
+ * is unset) and the offline notice (warning tone) when the backend stats
+ * could not reach the network. The activity totals read the local
+ * own-vote ledger through the background's ledger store, the way the
+ * panel reads it; the backend stats summary only supplies the Member
+ * since date. Vote-to-Reveal ruling: own wallet, own totals, own
  * registration only; no public ranks, no tabs.
  */
 /** Vue components */
 import { LBadge, LInlineNotice } from '@lotusia/ui'
+/** Vue */
+import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import GlanceWalletCard from './GlanceWalletCard.vue'
 import GlanceActivityCard from './GlanceActivityCard.vue'
 /** Types */
 import type { Unwatch as UnwatchFunction } from 'wxt/utils/storage'
 import type { AuthenticateHeader } from '@/entrypoints/background/modules/instance'
+import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
 import type { WalletBalance } from '@/entrypoints/background/stores/wallet'
 import type { GlanceStats, StatsStatus } from '@/entrypoints/popup/glance'
 /** Modules */
 import { InstanceTools } from '@/entrypoints/background/modules/instance'
 import { instanceStore } from '@/entrypoints/background/stores/instance'
 import { walletStore } from '@/entrypoints/background/stores/wallet'
-import { walletMessaging } from '@/entrypoints/background/messaging'
+import {
+  panelMessaging,
+  walletMessaging,
+} from '@/entrypoints/background/messaging'
 import { WalletTools } from '@/entrypoints/background/modules/wallet'
 import { DEFAULT_RANK_API } from '@/utils/constants'
 import { isWalletEmpty, statsSummaryUrl } from '@/entrypoints/popup/glance'
@@ -55,9 +64,11 @@ const backupConfirmed = ref<boolean | undefined>(undefined)
 const instanceId = shallowRef('')
 /** Current status of extension registration with Lotusia Stewardship */
 const registerStatus = shallowRef(false)
-/** The wallet activity summary */
+/** The user's own votes, read through the background's ledger store */
+const ledgerEntries = shallowRef<VoteLedgerEntry[] | null>(null)
+/** The backend wallet activity summary; only Member since reads it */
 const stats = ref<GlanceStats | null>(null)
-/** The stats area lifecycle */
+/** The backend stats lifecycle */
 const statsStatus = shallowRef<StatsStatus>('loading')
 /** Auto-update interval */
 const interval = ref(0)
@@ -83,11 +94,29 @@ async function signWithWalletKey(payload: string): Promise<string> {
   return WalletTools.signMessage(payload, signingKey)
 }
 /**
- * Load the wallet activity summary through the BlockDataSig auth round
- * and classify the failure it may end in
+ * Load the user's own votes through the background's ledger store; the
+ * read is local and a failed read settles on empty so the activity card
+ * never hangs on its skeleton
+ */
+async function loadLedger(): Promise<void> {
+  try {
+    ledgerEntries.value =
+      (await panelMessaging.sendMessage(
+        'panel:getVoteLedger',
+        undefined,
+      )) ?? []
+  } catch (e) {
+    ledgerEntries.value = []
+    console.error('failed to read the own-vote ledger', e)
+  }
+}
+/**
+ * Load the backend wallet activity summary through the BlockDataSig auth
+ * round and classify the failure it may end in
  */
 async function loadStats(): Promise<void> {
   if (!instanceId.value || !props.scriptPayload) {
+    statsStatus.value = 'error'
     return
   }
   try {
@@ -153,8 +182,8 @@ onMounted(async () => {
       registerStatus.value = Boolean(newStatus)
     }),
   )
-  // hydrate the stats from the RANK API, then keep them fresh while open
-  await loadStats()
+  // hydrate the local ledger and the backend stats, then keep the stats fresh while open
+  await Promise.all([loadLedger(), loadStats()])
   if (!interval.value) {
     interval.value = setInterval(loadStats, 5_000)
   }
@@ -179,7 +208,7 @@ onMounted(async () => {
       label="Connection"
       eyebrow="Offline"
       tone="warning"
-      claim="Showing your last known balance. Activity has not synced."
+      claim="Showing your last known balance. Member since has not synced."
     />
     <GlanceWalletCard
       :address="props.address"
@@ -191,6 +220,7 @@ onMounted(async () => {
     <GlanceActivityCard
       :status="statsStatus"
       :stats="stats"
+      :entries="ledgerEntries"
       @retry="retryStats"
     />
     <div

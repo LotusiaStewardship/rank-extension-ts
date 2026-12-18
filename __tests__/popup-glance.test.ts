@@ -1,12 +1,13 @@
 /**
- * Unit: the glance's pure display and state helpers (DEV-632).
+ * Unit: the glance's pure display and state helpers (DEV-632, DEV-766).
  *
  * entrypoints/popup/glance.ts carries the rendered decisions of the
  * popup glance: the shortened address form, the grouped XPI figures, the
- * Member since date with its `Not yet` fallback, the empty-wallet test
- * that swaps the footer's primary action, and the stats endpoint URL.
- * The date formatting is compared against the same `Intl` call the
- * helper makes so the pin holds in every timezone.
+ * Member since date with its `Not yet` fallback and its quiet
+ * unavailable state, the local ledger totals, the empty-wallet test that
+ * swaps the footer's primary action, and the stats endpoint URL. The
+ * date formatting is compared against the same `Intl` call the helper
+ * makes so the pin holds in every timezone.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -14,6 +15,9 @@ import {
   shortenAddress,
   toXpiFigure,
   formatMemberSince,
+  formatMemberSinceFigure,
+  MEMBER_SINCE_UNAVAILABLE,
+  summarizeLedger,
   isWalletEmpty,
   statsSummaryUrl,
 } from '@/entrypoints/popup/glance'
@@ -69,6 +73,39 @@ describe('formatMemberSince', () => {
 
   it('answers Not yet for an unparseable date', () => {
     expect(formatMemberSince('not-a-date')).toBe('Not yet')
+  })
+})
+
+describe('formatMemberSinceFigure', () => {
+  it('renders the date once the backend stats are ready', () => {
+    const instant = '2026-12-12T12:00:00Z'
+    expect(formatMemberSinceFigure('ready', instant)).toBe(
+      formatMemberSince(instant),
+    )
+  })
+
+  it('renders the quiet placeholder while backend stats are unavailable', () => {
+    for (const status of ['loading', 'offline', 'error'] as const) {
+      const figure = formatMemberSinceFigure(status, '2026-12-12T12:00:00Z')
+      expect(figure).toBe(MEMBER_SINCE_UNAVAILABLE)
+      expect(figure).not.toBe('0')
+      expect(figure).not.toBe('Not yet')
+    }
+  })
+})
+
+describe('summarizeLedger', () => {
+  it('counts one vote per entry and sums the amounts in satoshis', () => {
+    expect(
+      summarizeLedger([
+        { amountSats: 100_000_000 },
+        { amountSats: 200_000_000 },
+      ]),
+    ).toEqual({ votesCast: 2, burnedSats: 300_000_000 })
+  })
+
+  it('is zero and zero for an empty ledger', () => {
+    expect(summarizeLedger([])).toEqual({ votesCast: 0, burnedSats: 0 })
   })
 })
 
