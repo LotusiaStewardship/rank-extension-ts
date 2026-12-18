@@ -16,6 +16,7 @@ import {
   emptyWalletEventQueue,
   type WalletEventProcessor,
 } from '@/entrypoints/background/modules/wallet-queue'
+import { WalletManager } from '@/entrypoints/background/modules/wallet'
 
 /** A deferred promise the test resolves explicitly. */
 function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
@@ -191,5 +192,49 @@ describe('drainEventQueue', () => {
     await drainEventQueue(queue)
     expect(queue.busy).toBe(false)
     errorSpy.mockRestore()
+  })
+})
+
+describe('WalletManager.enqueueOperation', () => {
+  it('runs the operation through the serialized queue and resolves its answer', async () => {
+    const wm = new WalletManager()
+    const answer = await wm.enqueueOperation<string>(
+      async data => `answered:${String(data)}`,
+      'payload',
+    )
+    expect(answer).toBe('answered:payload')
+    expect(wm.queue).toEqual({ busy: false, pending: [] })
+  })
+
+  it('serializes a popup operation behind an in-flight event and preserves order', async () => {
+    const wm = new WalletManager()
+    const gate = deferred<void>()
+    const order: string[] = []
+    const first = wm.enqueueOperation<void>(async () => {
+      order.push('first-start')
+      await gate.promise
+      order.push('first-end')
+    }, undefined)
+    const second = wm.enqueueOperation<string>(async () => {
+      order.push('second')
+      return 'second-answer'
+    }, undefined)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(order).toEqual(['first-start'])
+    gate.resolve()
+    await first
+    await expect(second).resolves.toBe('second-answer')
+    expect(order).toEqual(['first-start', 'first-end', 'second'])
+  })
+
+  it('rejects the caller with the handler error while keeping the queue usable', async () => {
+    const wm = new WalletManager()
+    const failed = wm.enqueueOperation<string>(async () => {
+      throw new Error('broadcast refused')
+    }, undefined)
+    await expect(failed).rejects.toThrow('broadcast refused')
+    expect(wm.queue.busy).toBe(false)
+    const next = wm.enqueueOperation<string>(async () => 'next-answer', undefined)
+    await expect(next).resolves.toBe('next-answer')
   })
 })

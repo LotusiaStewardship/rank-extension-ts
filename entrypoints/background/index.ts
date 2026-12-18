@@ -170,9 +170,10 @@ export default defineBackground({
             'The wallet migration must finish before consolidating the wallet.',
           )
         }
-        return (await walletManager.handlePopupDefragWallet(
+        return await walletManager.enqueueOperation<string[]>(
+          walletManager.handlePopupDefragWallet,
           undefined,
-        )) as string[]
+        )
       } catch (e) {
         console.error('error during "popup:consolidateWallet"', e)
         const failure: DefragFailure = {
@@ -193,7 +194,10 @@ export default defineBackground({
             'The wallet migration must finish before sending Lotus.',
           )
         }
-        const txid = (await walletManager.handlePopupSendLotus(data)) as string
+        const txid = await walletManager.enqueueOperation<string>(
+          walletManager.handlePopupSendLotus,
+          data,
+        )
         console.log(
           `successfully sent ${data.outValue} sats to ${data.outAddress}`,
           txid,
@@ -220,9 +224,10 @@ export default defineBackground({
           if (await migrationStore.needsMigration()) {
             throw new Error('The wallet migration must finish before voting.')
           }
-          const txid = (await walletManager.handlePopupSubmitRankVote(
+          const txid = await walletManager.enqueueOperation<string>(
+            walletManager.handlePopupSubmitRankVote,
             data,
-          )) as string
+          )
           console.log(
             `successfully cast ${sentiment} vote for ${platform}/${profileId}/${postId}`,
             txid,

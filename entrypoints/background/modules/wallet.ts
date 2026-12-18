@@ -627,6 +627,40 @@ class WalletManager {
   private processEventQueue = async (): Promise<void> =>
     drainEventQueue(this.queue)
   /**
+   * Queue one wallet operation and await its answer. Popup sends, votes,
+   * and consolidations enter the same serialized queue as websocket
+   * events and periodic reconciliation, so they cannot interleave with a
+   * draining handler; the caller receives the handler's return value, or
+   * the error it threw.
+   * @param processor The queued wallet handler to run
+   * @param data The handler's input payload
+   * @returns The handler's return value
+   */
+  enqueueOperation = async <T>(
+    processor: EventProcessor,
+    data: EventData,
+  ): Promise<T> => {
+    let resolve!: (value: T) => void
+    let reject!: (reason?: unknown) => void
+    const settlement = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    this.queue.pending.push([
+      async queuedData => {
+        try {
+          resolve((await processor(queuedData)) as T)
+        } catch (e) {
+          reject(e)
+        }
+      },
+      data,
+    ])
+    // Start (or join) the drain; a busy queue picks the event up itself
+    void this.processEventQueue()
+    return settlement
+  }
+  /**
    * Handles submitting a RANK vote transaction from the popup UI
    * @param data The RANK transaction parameters containing platform, profileId, sentiment, and optional postId/comment
    * @returns {Promise<string|null>} The transaction ID if successful, undefined otherwise
