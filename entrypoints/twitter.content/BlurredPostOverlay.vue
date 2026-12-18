@@ -9,7 +9,8 @@
  * post, inside that post's own shadow root. The model has no blur component, so this composes
  * plain elements only: a neutral label sentence and an underlined reveal control over a plain
  * button element, drawn as frame 29's cover: an inset sheet over the blurred post,
- * a 62% translucent wash of the paired background, a 28% muted hairline, 8px radius. The
+ * a 62% translucent wash of the paired background, a 28% muted hairline, and the
+ * nearest published radius step. The
  * label never judges the post; it names the reader's own setting. The host carries X's
  * rendered theme as the token contract's `dark`/`light` classes (the same pair the strip
  * hosts get), so these tokens resolve from X's theme, never `prefers-color-scheme`. The
@@ -53,9 +54,9 @@ defineEmits<{
  * The cover sheet: frame 29's `.blur-cover`. The wash and the hairline are
  * color mixes of the paired semantic roles, so the sheet reads as X's own
  * background holding the blurred post at a glance and the blurred content
- * shows through it. Radius is the mockup's 8px written literally: the
- * pinned theme's radius tokens (6, 10, 14, 20px) hold no 8px step, the same
- * literal-pixels rule the popup fix applied to the mockup's type ladder.
+ * shows through it. Radius consumes the nearest published step,
+ * `--radius-md` (10px): the pinned theme's 6/10/14/20/28px ladder has no
+ * 8px step yet; when that step lands upstream, re-pin and consume it.
  */
 .blur-cover {
   position: absolute;
@@ -67,7 +68,7 @@ defineEmits<{
   gap: 6px;
   background: color-mix(in srgb, var(--surface) 62%, transparent);
   border: 1px solid color-mix(in srgb, var(--content-muted) 28%, transparent);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--content);
   font-family: var(--font-sans);
   cursor: pointer;

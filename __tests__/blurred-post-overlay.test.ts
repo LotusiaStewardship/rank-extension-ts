@@ -10,8 +10,8 @@
  * no reputation verdict), and the reveal hand-off. The frame 29 redraw is
  * pinned on the render classes and, because jsdom does not compute
  * color-mix, on the scoped stylesheet's source: the inset cover geometry,
- * the 62% wash and 28% hairline of the paired roles, and the mockup's 8px
- * radius written literally.
+ * the 62% wash and 28% hairline of the paired roles, and the radius on the
+ * nearest published token step.
  *
  * Reference: entrypoints/twitter.content/BlurredPostOverlay.vue
  */
@@ -109,14 +109,15 @@ describe('BlurredPostOverlay draws the frame 29 cover', () => {
     expect(reveal!.textContent).toBe('Show post')
   })
 
-  it('styles the cover as a 62% wash with a 28% hairline at 8px', () => {
+  it('styles the cover as a 62% wash with a 28% hairline on the radius token', () => {
     expect(OVERLAY_SOURCE).toContain(
       'color-mix(in srgb, var(--surface) 62%, transparent)',
     )
     expect(OVERLAY_SOURCE).toContain(
       'color-mix(in srgb, var(--content-muted) 28%, transparent)',
     )
-    expect(OVERLAY_SOURCE).toContain('border-radius: 8px')
+    expect(OVERLAY_SOURCE).toContain('border-radius: var(--radius-md)')
+    expect(OVERLAY_SOURCE).not.toContain('border-radius: 8px')
     expect(OVERLAY_SOURCE).toContain('position: absolute')
     expect(OVERLAY_SOURCE).toContain('inset: 0')
   })
