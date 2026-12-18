@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Last verified: 2026-12-12
+Last verified: 2026-12-18
 
 > A line belongs here only if the agent cannot discover it from the code,
 > getting it wrong is expensive, and it changes an action the agent takes.
@@ -30,10 +30,11 @@ Last verified: 2026-12-12
   for the auto-imported `storage`/`browser` globals in
   `__tests__/setup/wxt-globals.ts`. Never nest an enum inside `utils/`;
   it breaks the dev import map at server start.
-- **The typecheck baseline only shrinks.** `typecheck-baseline.json`
-  allowlists 12 errors in the content script, each with a reason; a fix
-  must shrink the entry, and a new entry needs a written reason.
-  `npm run compile` predates this gate and is not evidence.
+- **The typecheck baseline only shrinks.** `typecheck-baseline.json` is
+  empty (`{"allowlist": []}`) and the gate reports 0 allowlisted errors.
+  The list may only shrink: a fix must remove entries, and a new entry
+  needs a written reason and a removal path. `npm run compile` predates
+  this gate and is not evidence.
 - **`tsconfig.json` replaces, not extends, the generated paths.** The
   root `paths` table must restate every alias `.wxt/tsconfig.json`
   generates; the typecheck gate verifies the table and fails loudly
