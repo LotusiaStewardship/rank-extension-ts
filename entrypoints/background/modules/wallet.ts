@@ -1017,7 +1017,29 @@ class WalletManager {
     const tx = new Transaction()
     // track the inputs used in the tx
     const spentInputs: OutPoint[] = []
-    // gather utxos until we have more than outValue
+    const paidValue = Number(voteAmountSats)
+    // Fee params and the RANK outputs stand before the gather loop so the
+    // per-input size estimate includes every output and the change output
+    tx.feePerByte(2)
+    tx.change(this.wallet.address)
+    // Add the paid RANK output to the tx
+    const paidRankOutput = ranks.shift()!
+    tx.addOutput(
+      this.craftRankOutput({
+        satoshis: paidValue,
+        ...paidRankOutput,
+      }),
+    )
+    // Add neutral RANK outputs to the tx
+    for (const rank of ranks) {
+      tx.addOutput(
+        this.craftRankOutput({
+          satoshis: 0,
+          ...rank,
+        }),
+      )
+    }
+    // gather utxos until the inputs cover the paid vote plus the estimated fee
     for (const { txid, outIdx } of this.outpoints) {
       // skip non-spendable UTXOs
       if (!this.isUtxoSpendable({ txid, outIdx })) {
@@ -1036,33 +1058,12 @@ class WalletManager {
         }),
       )
       spentInputs.push({ txid, outIdx })
-      // don't use anymore inputs if we have enough value already
-      if (tx.inputAmount > RANK_OUTPUT_MIN_VALUE) {
+      // Refresh the change output for the new size, then stop once the
+      // inputs cover the vote amount plus the estimated fee
+      tx.feePerByte(2)
+      if (tx.inputAmount > paidValue + tx.estimatedSize * 2) {
         break
       }
-    }
-
-    // set some default tx params
-    // These MUST be set after inputs for proper fee calculation
-    tx.feePerByte(2)
-    tx.change(this.wallet.address)
-
-    // Add the paid RANK output to the tx
-    const paidRankOutput = ranks.shift()!
-    tx.addOutput(
-      this.craftRankOutput({
-        satoshis: Number(voteAmountSats),
-        ...paidRankOutput,
-      }),
-    )
-    // Add neutral RANK outputs to the tx
-    for (const rank of ranks) {
-      tx.addOutput(
-        this.craftRankOutput({
-          satoshis: 0,
-          ...rank,
-        }),
-      )
     }
 
     // Finalize tx
