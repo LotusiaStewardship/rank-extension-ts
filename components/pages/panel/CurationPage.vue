@@ -9,7 +9,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
 /** Vue components */
-import { LBadge } from '@lotusia/ui'
+import { LBadge, LInlineNotice } from '@lotusia/ui'
 /** Types */
 import type { Setting, SettingName } from '@/entrypoints/background/stores/settings'
 /** Modules */
@@ -50,6 +50,11 @@ let curationFlashTimer: number | undefined
 const pressedPreset = computed(() =>
   PRESETS.find(preset => preset.toString() === voteAmount.value.trim()),
 )
+/** The sign-flip notice stands while the typed threshold is valid and positive */
+const showThresholdSignNotice = computed(() => {
+  const raw = autoHideThreshold.value
+  return isValidThresholdXPI(raw) && Number(raw) > 0
+})
 /**
  * Vue lifecycle hooks
  */
@@ -367,7 +372,10 @@ async function togglePositiveVote(): Promise<void> {
           <div class="min-w-0">
             <p class="text-sm text-content">Hide low-value creators</p>
             <p class="text-xs text-content-muted">
-              Hides the post entirely. Nothing is shown in its place.
+              Hides the post in place. The post stays in the thread, its
+              contents are blanked, and a quiet card reading "Hidden by your
+              settings" with a "Show post" control stands in its place. No
+              vote controls appear on the hidden post.
             </p>
           </div>
           <button
@@ -404,9 +412,18 @@ async function togglePositiveVote(): Promise<void> {
             </span>
           </div>
           <p class="pb-1 text-xs text-content-muted">
-            Hides creators ranked below this figure; the sign matters, and
-            the default is negative.
+            Hides creators ranked below this figure. Ranks can be negative,
+            so a negative figure hides only creators with a negative rank:
+            enter -5000 to hide creators ranked below -5000 XPI.
           </p>
+          <LInlineNotice
+            v-if="showThresholdSignNotice"
+            class="mb-1"
+            label="Threshold notice"
+            eyebrow="Positive figure"
+            tone="info"
+            claim="A positive figure hides every creator ranked below it, including creators with a positive rank; the default -5000 XPI hides only creators ranked below -5000 XPI."
+          />
 
           <div class="flex items-center justify-between gap-3 py-1.5">
             <p class="text-sm text-content">Only hide if we flagged</p>
@@ -432,9 +449,10 @@ async function togglePositiveVote(): Promise<void> {
           <div class="min-w-0">
             <p class="text-sm text-content">Keep well-voted creators visible</p>
             <p class="text-xs text-content-muted">
-              When off, any creator above the rank threshold stays visible.
-              When on, one stays visible only while their positive ratio
-              clears the figure below.
+              With the switch on, a creator above the rank threshold stays
+              visible only if their positive ratio is at least the figure
+              below, for example 50%. With the switch off, every creator
+              above the rank threshold stays visible.
             </p>
           </div>
           <button

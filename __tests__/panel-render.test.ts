@@ -980,6 +980,93 @@ describe('WalletPage renders', () => {
 })
 
 describe('CurationPage renders', () => {
+  it('renders the rewritten curation helpers and no dash punctuation', async () => {
+    stubFetch([])
+    testStore.settingsValues['autoHideProfiles'] = 'true'
+    testStore.settingsValues['autoHideThreshold'] = '-5000'
+    testStore.settingsValues['autoHidePositiveVoteToggle'] = 'true'
+    const el = await mountPage(CurationPage, {})
+    await vi.waitFor(() => {
+      expect(el.textContent).toContain('Rank threshold')
+    })
+    const text = el.textContent!.replace(/\s+/g, ' ')
+    expect(text).toContain(
+      'Hides creators ranked below this figure. Ranks can be negative, so a negative figure hides only creators with a negative rank: enter -5000 to hide creators ranked below -5000 XPI.',
+    )
+    expect(text).toContain(
+      'With the switch on, a creator above the rank threshold stays visible only if their positive ratio is at least the figure below, for example 50%. With the switch off, every creator above the rank threshold stays visible.',
+    )
+    expect(text).toContain(
+      'Hides the post in place. The post stays in the thread, its contents are blanked, and a quiet card reading "Hidden by your settings" with a "Show post" control stands in its place. No vote controls appear on the hidden post.',
+    )
+    expect(text).not.toContain('Nothing is shown in its place')
+    expect(text).not.toContain('the sign matters')
+    expect(text).not.toContain('one stays visible')
+    expect(text).not.toContain('\u2014')
+    expect(text).not.toContain('\u2013')
+    testStore.settingsValues['autoHideProfiles'] = 'false'
+    testStore.settingsValues['autoHideThreshold'] = '-5000'
+    testStore.settingsValues['autoHidePositiveVoteToggle'] = 'true'
+  })
+
+  it('shows the sign-flip notice for a valid positive threshold and still saves it', async () => {
+    stubFetch([])
+    testStore.settingsValues['autoHideProfiles'] = 'true'
+    testStore.settingsValues['autoHideThreshold'] = '-5000'
+    const el = await mountPage(CurationPage, {})
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('input[aria-label="Rank threshold"]'),
+      ).toBeTruthy()
+    })
+    const input = el.querySelector(
+      'input[aria-label="Rank threshold"]',
+    ) as HTMLInputElement
+    // The default negative threshold carries no sign-flip notice
+    expect(el.querySelector('aside[aria-label="Threshold notice"]')).toBeNull()
+    input.value = '5000'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('aside[aria-label="Threshold notice"]'),
+      ).toBeTruthy()
+    })
+    const notice = el.querySelector(
+      'aside[aria-label="Threshold notice"]',
+    ) as HTMLElement
+    expect(notice.className).toContain('l-inline-notice--info')
+    expect(notice.closest('[data-testid="hide-subfields"]')).toBeTruthy()
+    expect(notice.textContent!.replace(/\s+/g, ' ')).toContain(
+      'A positive figure hides every creator ranked below it, including creators with a positive rank; the default -5000 XPI hides only creators ranked below -5000 XPI.',
+    )
+    // Zero is valid but not positive, and an invalid value is not valid
+    input.value = '0'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(el.querySelector('aside[aria-label="Threshold notice"]')).toBeNull()
+    input.value = 'abc'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(el.querySelector('aside[aria-label="Threshold notice"]')).toBeNull()
+    // A valid positive figure is informed and saved as typed, never blocked
+    input.value = '5000'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(
+      el.querySelector('aside[aria-label="Threshold notice"]'),
+    ).toBeTruthy()
+    input.dispatchEvent(new Event('blur'))
+    await vi.waitFor(() => {
+      expect(testStore.settingsValues['autoHideThreshold']).toBe('5000')
+      expect(el.textContent).toContain('Saved')
+    })
+    expect(el.textContent).not.toContain('\u2014')
+    expect(el.textContent).not.toContain('\u2013')
+    testStore.settingsValues['autoHideProfiles'] = 'false'
+    testStore.settingsValues['autoHideThreshold'] = '-5000'
+  })
+
   it('keeps the hide sub-fields behind the hide toggle', async () => {
     stubFetch([])
     testStore.settingsValues['autoHideProfiles'] = 'false'
