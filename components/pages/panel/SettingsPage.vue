@@ -2,8 +2,9 @@
 /**
  * The Settings page (DEV-631): the recovery phrase reveal behind its
  * warning, the restore form whose action stays disabled until the phrase
- * validates, the Stewardship registration with its opt-in and opt-out,
- * the appearance mode toggle, and About with the extension's own version.
+ * validates, the user-invoked wallet consolidation, the Stewardship
+ * registration with its opt-in and opt-out, the appearance mode toggle,
+ * and About with the extension's own version.
  */
 import { computed, inject, shallowRef } from 'vue'
 /** Vue components */
@@ -16,6 +17,7 @@ import { DEFAULT_EXPLORER_URL } from '@/utils/constants'
 import { isRestorableSeedPhrase } from '@/components/settings/panel-validation'
 import { PANEL_MODE_STORAGE_KEY } from '@/components/settings/panel-mode'
 import PanelMigrationGate from './PanelMigrationGate.vue'
+import { useConsolidation } from './use-consolidation'
 import { usePanelMigrationGate } from './use-migration-gate'
 /**
  * Injected shell state
@@ -37,6 +39,9 @@ const registered = shallowRef(false)
 const registering = shallowRef(false)
 /** The extension's own version, read from the runtime manifest */
 const version = shallowRef('')
+/** The user-invoked consolidation affordance, always available */
+const { consolidating, resultMessage, consolidationError, consolidate } =
+  useConsolidation()
 /**
  * The v1 migration gate (DEV-764): the recovery phrase, restore, and
  * registration actions refuse while the shared pending condition stands,
@@ -117,6 +122,18 @@ async function restore(): Promise<void> {
     restoreMessage.value = 'The restore failed; try again.'
   }
   restoring.value = false
+}
+/**
+ * Consolidate the wallet's low-value outputs. The affordance is always
+ * available, never gated on the consolidation-need policy; the shell
+ * reloads the wallet so the balance follows at once.
+ */
+async function consolidateWallet(): Promise<void> {
+  if (!(await canOperate())) {
+    return
+  }
+  await consolidate()
+  await refreshWallet()
 }
 /**
  * Opt in: sign the mined instance id with the wallet signing key and hand
@@ -264,6 +281,45 @@ async function optOut(): Promise<void> {
       >
         {{ restoreMessage }}
       </p>
+    </section>
+
+    <section class="border-t border-border-strong pt-2">
+      <h2
+        class="m-0 font-mono text-[13px] font-medium leading-[1.3] tracking-[0.06em] text-content-subtle uppercase"
+      >
+        Consolidation
+      </h2>
+      <div class="mt-2 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm text-content">Consolidate wallet</p>
+          <p class="text-xs text-content-muted">
+            Combines low-value outputs so every vote is cheaper to spend.
+          </p>
+        </div>
+        <button
+          type="button"
+          :disabled="consolidating"
+          class="shrink-0 rounded-lg border border-border-strong bg-surface-raised px-3 py-1.5 text-xs font-medium text-content transition-colors hover:bg-surface-sunken disabled:pointer-events-none disabled:opacity-50"
+          data-testid="consolidate-wallet-button"
+          @click="consolidateWallet"
+        >
+          {{ consolidating ? 'Consolidating...' : 'Consolidate wallet' }}
+        </button>
+      </div>
+      <p
+        v-if="resultMessage && !consolidationError"
+        class="mt-1 text-xs text-content-muted"
+        role="status"
+      >
+        {{ resultMessage }}
+      </p>
+      <div v-if="consolidationError" class="mt-1 grid gap-1" role="alert">
+        <p class="text-xs text-danger">{{ resultMessage }}</p>
+        <details class="text-xs">
+          <summary class="cursor-pointer text-content-muted">Details</summary>
+          <p class="mt-1 text-content-muted">{{ consolidationError }}</p>
+        </details>
+      </div>
     </section>
 
     <section class="border-t border-border-strong pt-2">

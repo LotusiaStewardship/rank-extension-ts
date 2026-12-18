@@ -1391,13 +1391,13 @@ describe('SettingsPage renders', () => {
     await vi.waitFor(() => {
       expect(el.textContent).toContain('Registered')
     })
-    // DEV-651: the serif 26px/500 title and five ruled sections with the
-    // mono uppercase group heads
+    // the serif 26px/500 title and six ruled sections with the mono
+    // uppercase group heads
     const title = el.querySelector('h1')!
     expect(title.className).toContain('font-serif')
     expect(title.className).toContain('text-[26px]')
     const groups = el.querySelectorAll('section.border-t')
-    expect(groups).toHaveLength(5)
+    expect(groups).toHaveLength(6)
     for (const group of groups) {
       expect(group.className).toContain('border-border-strong')
       const head = group.querySelector('h2')!
@@ -1420,6 +1420,70 @@ describe('SettingsPage renders', () => {
       )
     })
     expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('offers Consolidate wallet without the needs-consolidation flag and drives popup:defragWallet', async () => {
+    stubFetch([])
+    walletSend.mockImplementation(async (type: string) => {
+      if (type === 'popup:needsUtxoConsolidation') {
+        return false
+      }
+      if (type === 'popup:defragWallet') {
+        return ['txid-1']
+      }
+      return undefined
+    })
+    const el = await mountPage(SettingsPage, {
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="consolidate-wallet-button"]'),
+      ).toBeTruthy()
+    })
+    // never gated on the consolidation-need getter
+    expect(walletSend).not.toHaveBeenCalledWith(
+      'popup:needsUtxoConsolidation',
+      undefined,
+    )
+    const button = el.querySelector(
+      '[data-testid="consolidate-wallet-button"]',
+    ) as HTMLButtonElement
+    expect(button.textContent!.trim()).toBe('Consolidate wallet')
+    button.click()
+    await vi.waitFor(() => {
+      expect(walletSend).toHaveBeenCalledWith(
+        'popup:defragWallet',
+        undefined,
+      )
+    })
+    expect(el.textContent).not.toContain('\u2014')
+  })
+
+  it('refuses Consolidate wallet once the marker turns pending and never defrags', async () => {
+    stubFetch([])
+    const el = await mountPage(SettingsPage, {
+      'panel-refresh-wallet': async () => {},
+    })
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="consolidate-wallet-button"]'),
+      ).toBeTruthy()
+    })
+    const button = el.querySelector(
+      '[data-testid="consolidate-wallet-button"]',
+    ) as HTMLButtonElement
+    migrationNeedsMigration.mockResolvedValue(true)
+    button.click()
+    await vi.waitFor(() => {
+      expect(
+        el.querySelector('[data-testid="panel-migration-gate"]'),
+      ).toBeTruthy()
+    })
+    expect(walletSend).not.toHaveBeenCalledWith(
+      'popup:defragWallet',
+      undefined,
+    )
   })
 })
 

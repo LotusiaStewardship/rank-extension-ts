@@ -1,10 +1,11 @@
 /**
- * The consolidation affordance the Overview's wallet health block and the
- * Wallet page's consolidation card share (DEV-631).
+ * The consolidation affordance the Overview's wallet health block, the
+ * Wallet page's consolidation card, and the Settings page's Consolidate
+ * wallet section share (DEV-631).
  *
  * Consolidation stays user-invoked (the DEV-559 decision); the composable
- * wraps the one background conversation both pages make, so the button's
- * busy state and result line cannot drift between them.
+ * wraps the one background conversation every surface makes, so the
+ * button's busy state and result line cannot drift between them.
  *
  * A failed run is never the empty success line (DEV-658): the background
  * answers the `DefragFailure` shape for a real failure, and the composable
