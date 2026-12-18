@@ -6,9 +6,9 @@ import type {
 } from 'xpi-ts/lib/lokad'
 import type { Buffer } from 'buffer/'
 import type {
-  BlockchainInfo,
   OutPoint,
   ScriptEndpoint,
+  ScriptUtxos,
   SubscribeMsg,
   WsEndpoint,
   Utxo as ChronikUtxo,
@@ -38,15 +38,52 @@ import {
   Message,
   Output,
   BufferUtil,
-  Input,
   PublicKeyHashInput,
 } from 'xpi-ts/lib/bitcore'
 import { walletStore } from '@/entrypoints/background/stores'
-import {
-  networkChainAnchor,
-  networkForkId,
-} from '@/utils/chain-anchor'
 import { firstWalletReceiveIndex } from '@/utils/marker'
+// Explicit imports of the utils-layer names this module uses. WXT also
+// auto-imports them (the identifiers were previously unimported); naming
+// them here keeps the module importable outside WXT's generated import
+// map, which plain-node vitest has no access to (DEV-556).
+import {
+  RANK_OUTPUT_MIN_VALUE,
+  WALLET_BIP44_COINTYPE,
+  WALLET_BIP44_PURPOSE,
+  WALLET_CHRONIK_URL,
+  WALLET_MAX_TX_INPUTS,
+  WALLET_MAX_TX_SIZE,
+} from '@/utils/constants'
+import {
+  deserialize,
+  serialize,
+  toXPI,
+} from '@/utils/functions'
+// v2 manager subsystems (DEV-557): the ADR 004 signing funnel, the
+// serialized event queue, the UTXO-cache helpers, and the websocket
+// keep-alive supervisor.
+import { signWithAdr004Gates } from '@/entrypoints/background/modules/wallet-signing'
+import {
+  drainEventQueue,
+  emptyWalletEventQueue,
+  type WalletEventQueue as EventQueue,
+  type WalletEventProcessor as EventProcessor,
+  type WalletEventData as EventData,
+  type PendingWalletEvent as PendingEventProcessor,
+} from '@/entrypoints/background/modules/wallet-queue'
+import {
+  isCoinbaseMature,
+  outpointKey,
+  parseOutpointKey,
+} from '@/entrypoints/background/modules/wallet-utxo'
+import {
+  startWsPingSupervisor,
+  type WsPingSupervisor,
+} from '@/entrypoints/background/modules/wallet-lifecycle'
+import {
+  chainAnchorRuleActive,
+  setChainAnchorTipStateSource,
+} from '@/utils/chain-anchor'
 const { saveChainState, saveMutableWalletState, loadWalletState } = walletStore
 /**
  * Local types
@@ -63,23 +100,7 @@ type RankOutput = {
 }
 type RankTransactionParams = {
   ranks: RankOutput[]
-  voteAmountXPI: string
-}
-type EventData =
-  | string
-  | SendTransactionParams
-  | RankTransactionParams
-  | undefined
-/** Messaging events between popup and background service worker */
-type EventProcessor = (
-  data: EventData,
-) => Promise<void | string | string[] | null>
-/** A queued `EventProcessor` that is scheduled to be resolved at next `processQueue` call */
-type PendingEventProcessor = [EventProcessor, EventData]
-/** Runtime queue to store `PendingEventProcessor` until they are called */
-type EventQueue = {
-  busy: boolean
-  pending: PendingEventProcessor[]
+  voteAmountSats: string
 }
 /** Object describing a UTXO in the wallet's UTXO cache */
 type Utxo = {
@@ -103,6 +124,10 @@ type Wallet = {
   balance: WalletBalance
   tipHeight: number
   tipHash: string
+  /** Timestamp of the tip block (DEV-669 chain state) */
+  tipTimestamp: number
+  /** Chronik-served median-time-past of the tip block (DEV-669) */
+  medianTimestamp: number
 }
 /**
  * Static methods used by popup and potentially elsewhere
@@ -190,6 +215,8 @@ class WalletBuilder {
       balance,
       tipHeight: 0,
       tipHash: '',
+      tipTimestamp: 0,
+      medianTimestamp: 0,
     }
   }
   /** Generates a new random BIP39 mnemonic phrase */
@@ -221,20 +248,38 @@ class WalletBuilder {
  * WalletManager handles wallet operations like sending Lotus, submitting RANK votes,
  * and managing UTXOs. It maintains a websocket connection to Chronik for real-time
  * updates and provides access to wallet data like seed phrase, signing keys, and balance.
+ *
+ * v2 rebuild (DEV-557): the manager composes four subsystems, each unit
+ * tested on its own:
+ * - wallet-signing: every send, vote, and consolidation signs through one
+ *   ADR 004 funnel (chain anchor and fork id gates per send, SIGHASH_ALL
+ *   only).
+ * - wallet-queue: one serialized event queue; every websocket event,
+ *   popup operation, and periodic reconciliation runs strictly one at a
+ *   time.
+ * - wallet-utxo: outpoint keys and coinbase maturity.
+ * - wallet-lifecycle: the websocket keep-alive supervisor.
+ *
+ * The characterization suite in `__tests__/characterization-*.test.ts`
+ * pins this class's externally observed behavior (crafting shapes, input
+ * selection, fee semantics, maturity) against the v1 implementation; the
+ * pinned v1 sharp edges are carried deliberately, each with a comment at
+ * its site.
  */
 class WalletManager {
   private chronik!: ChronikClient
   private ws!: WsEndpoint
   private scriptEndpoint!: ScriptEndpoint
   private wallet!: Wallet
-  private wsPingInterval!: NodeJS.Timeout
+  /** The websocket keep-alive supervisor started by `init` */
+  private wsPing?: WsPingSupervisor
+  /** Set once `init` has built the full runtime; drives re-init teardown */
+  private initialized = false
+  /** Serialized queue: every wallet event runs strictly one at a time */
   public queue: EventQueue
   /** */
   constructor() {
-    this.queue = {
-      busy: false,
-      pending: [],
-    }
+    this.queue = emptyWalletEventQueue()
   }
   /** 12-word backup/restore seed phrase */
   get seedPhrase() {
@@ -259,10 +304,9 @@ class WalletManager {
     for (const [outpoint, utxo] of this.wallet?.utxos?.entries() ?? []) {
       const value = BigInt(utxo.value)
       total += value
-      // UTXO is spendable if it is a coinbase and the tip height is 100 blocks or more
+      // UTXO is spendable if it is a coinbase buried under 100 blocks
       // or it is not a coinbase transaction
-      const [txid, outIdx] = outpoint.split('_')
-      if (this.isUtxoSpendable({ txid, outIdx: Number(outIdx) })) {
+      if (this.isUtxoSpendable(parseOutpointKey(outpoint))) {
         spendable += value
       }
     }
@@ -279,21 +323,17 @@ class WalletManager {
   get outpoints() {
     const outpoints: OutPoint[] = []
     this.wallet?.utxos?.forEach((_value, outpoint) => {
-      const [txid, outIdx] = outpoint.split('_')
-      outpoints.push({ txid, outIdx: Number(outIdx) })
+      outpoints.push(parseOutpointKey(outpoint))
     })
     return outpoints
   }
   /** List of outpoints in the wallet's UTXO cache sorted by value ascending */
   get outpointsSortedByValue(): OutPoint[] {
     return Array.from(this.wallet?.utxos?.entries() ?? [])
-      .map(([outpoint, utxo]) => {
-        const [txid, outIdx] = outpoint.split('_')
-        return {
-          outpoint: { txid, outIdx: Number(outIdx) },
-          value: BigInt(utxo.value),
-        }
-      })
+      .map(([outpoint, utxo]) => ({
+        outpoint: parseOutpointKey(outpoint),
+        value: BigInt(utxo.value),
+      }))
       .sort((first, second) =>
         first.value < second.value ? -1 : first.value > second.value ? 1 : 0,
       )
@@ -301,6 +341,17 @@ class WalletManager {
   }
   /** True if the UTXO cache is too big for all Lotus to be sent in a single transaction */
   get needsUtxoConsolidation(): boolean {
+    // Carried v1 defect (characterization: __tests__/characterization-send.test.ts):
+    // this trigger can never fire. It estimates a tx spending the whole
+    // balance, but buildSendTxShape pops inputs until that estimate is
+    // BELOW WALLET_MAX_TX_SIZE, and this getter only fires on >=, so the
+    // answer is always false. DEV-559 decision (W4, popup rebuild): the
+    // real policy stays undecided on purpose. Consolidation is a
+    // user-invoked action (the Settings page's "Consolidate wallet"
+    // affordance drives `popup:defragWallet`); no automatic trigger is
+    // wired, and this getter is retained only as the documented surface
+    // for a future wave that decides when a wallet SHOULD be told it
+    // needs consolidation.
     if (this.balance.total === '0') {
       return false
     }
@@ -311,17 +362,32 @@ class WalletManager {
     )
     return tx.estimatedSize >= WALLET_MAX_TX_SIZE
   }
-  /** Blockchain state, updated by `handleWsBlockConnected` */
+  /**
+   * Blockchain state (the tip block: height, hash, timestamp, and
+   * chronik's node-served median-time-past), updated by
+   * `handleWsBlockConnected` and the chain-state resyncs. This getter is
+   * the RAM copy the chain-anchor gate reads (DEV-669): the manager
+   * hands it to the gate as a getter at init.
+   */
   get chainState(): ChainState {
     return {
       tipHeight: this.wallet.tipHeight,
       tipHash: this.wallet.tipHash,
+      tipTimestamp: this.wallet.tipTimestamp,
+      medianTimestamp: this.wallet.medianTimestamp,
     }
   }
   /** Set the blockchain state from the Chronik API */
-  set chainState({ tipHeight, tipHash }: BlockchainInfo) {
+  set chainState({
+    tipHeight,
+    tipHash,
+    tipTimestamp,
+    medianTimestamp,
+  }: ChainState) {
     this.wallet.tipHeight = tipHeight
     this.wallet.tipHash = tipHash
+    this.wallet.tipTimestamp = tipTimestamp
+    this.wallet.medianTimestamp = medianTimestamp
   }
   /** Wallet state that gets saved to localStorage when changed */
   get mutableWalletState(): MutableWalletState {
@@ -355,20 +421,30 @@ class WalletManager {
       balance: this.balance,
       tipHeight: this.wallet.tipHeight,
       tipHash: this.wallet.tipHash,
+      tipTimestamp: this.wallet.tipTimestamp,
+      medianTimestamp: this.wallet.medianTimestamp,
     }
   }
   /**
    * Initializes the wallet by:
    * 1. Loading saved wallet state from localStorage
    * 2. Reconstructing wallet object from saved state
-   * 3. Initializing Chronik API client, script endpoint and WebSocket
-   * 4. Resetting UTXO cache and saving updated wallet state
-   * 5. Setting up WebSocket subscription for wallet script
-   * 6. Starting WebSocket ping interval to keep service worker alive
+   * 3. Wiring the chain-anchor gate to this manager's chain-state getter
+   * 4. Initializing Chronik API client, script endpoint and WebSocket
+   * 5. Resyncing the chain state against the REST tip (DEV-669)
+   * 6. Resetting UTXO cache and saving updated wallet state
+   * 7. Setting up WebSocket subscription for wallet script
+   * 8. Starting the websocket keep-alive supervisor (wallet-lifecycle)
+   *
+   * A previous init attempt that died mid-way is torn down first, so the
+   * call is safe to repeat (the runtime is rebuilt, never duplicated).
    * @throws {Error} If no wallet state is found in localStorage
    * @returns {Promise<void>} Promise that resolves when initialization is complete
    */
   async init(): Promise<void> {
+    if (this.initialized) {
+      await this.deinit()
+    }
     const walletState = await loadWalletState()
     if (!walletState) {
       throw new Error(
@@ -394,36 +470,38 @@ class WalletManager {
       balance: walletState.balance,
       tipHeight: walletState.tipHeight,
       tipHash: walletState.tipHash,
+      tipTimestamp: walletState.tipTimestamp,
+      medianTimestamp: walletState.medianTimestamp,
     }
+    // The chain-anchor gate (utils/chain-anchor) reads THIS manager's
+    // chain-state getter — the RAM copy kept fresh by the resyncs below
+    // and by BlockConnected — so a send resolves the gate with no
+    // network round-trip (DEV-669).
+    setChainAnchorTipStateSource(() => this.chainState)
     // initialize Chronik API, scriptEndpoint, and WebSocket
     this.chronik = new ChronikClient(WALLET_CHRONIK_URL)
-    // The chain-anchor gate (utils/chain-anchor) consults this client for
-    // the tip and the last 11 block timestamps, so its median-time-past
-    // signal follows the same backend the extension broadcasts through.
-    setChainAnchorTipProvider(this.chronik)
     this.scriptEndpoint = this.chronik.script('p2pkh', this.scriptPayload)
     this.ws = this.chronik.ws({
       autoReconnect: true,
       onConnect: () =>
         console.log(`chronik websocket connected`, this.ws.ws?.url),
       onMessage: this.handleWsMessage,
-      onError: async e => {
+      onError: e => {
+        // Errors are logged only: a socket that actually died is handled
+        // by the keep-alive supervisor, and the client's autoReconnect
+        // resubscribes stored subscriptions when the connection returns.
         console.error('chronik websocket error', e)
-        //await this.resetUtxoCache()
       },
-      onEnd: async e => {
+      onEnd: e => {
         console.error('chronik websocket ended abruptly', e)
-        //await this.resetUtxoCache()
       },
-      onReconnect: async e => {
-        console.warn('chronik websocket reconnected', e)
-        await this.resetUtxoCache()
-      },
+      onReconnect: this.handleWsReconnect,
     })
-    // fetch latest chain state from Chronik API if existing values are default
-    if (!this.wallet.tipHeight && !this.wallet.tipHash) {
-      await this.updateChainState()
-    }
+    // resync the chain state against the REST tip: the persisted copy is
+    // as fresh as the last persist (the service worker's RAM dies with
+    // it), so every init refreshes tip height, hash, timestamp, and the
+    // node-served median-time-past before the wallet serves (DEV-669).
+    await this.updateChainState()
     // reconcile wallet state by removing spent UTXOs and adding new UTXOs
     await this.resetUtxoCache()
     // Save mutable wallet state
@@ -431,46 +509,61 @@ class WalletManager {
     // await WebSocket online state and set up subscription for wallet script
     await this.ws.waitForOpen()
     this.wsSubscribeP2PKH(this.scriptPayload)
-    // Set up WebSocket ping interval to keep background service-worker alive
-    this.wsPingInterval = setInterval(async () => {
-      const connected = await this.ws.connected
-      // check to make sure Chronik WebSocket is connected
-      if (
-        connected?.target &&
-        (connected.target.readyState === WebSocket.CLOSED ||
-          connected.target.readyState === WebSocket.CLOSING)
-      ) {
-        this.ws.close()
-        await this.ws.waitForOpen()
-        console.warn(
-          `chronik websocket reconnected after state "${connected.target.readyState}"`,
-        )
-      }
-      if (!this.queue.busy && this.queue.pending.length < 1) {
+    // Start the keep-alive supervisor: reopen a dying socket and hand
+    // every tick to the wallet as a queued reconciliation. The queue
+    // serializes the work, so a tick is never dropped mid-drain.
+    this.wsPing = startWsPingSupervisor({
+      ws: this.ws,
+      onTick: () => {
         this.queue.pending.push([this.reconcileWalletState, undefined])
         return this.processEventQueue()
+      },
+    })
+    this.initialized = true
+  }
+  /** Shutdown all active sockets, listeners, and the keep-alive supervisor */
+  deinit = async (): Promise<void> => {
+    this.initialized = false
+    this.wsPing?.stop()
+    this.wsPing = undefined
+    if (this.ws) {
+      try {
+        this.wsUnsubscribeP2PKH(this.scriptPayload)
+      } catch (e) {
+        // deinit must always reach `close`, subscription state included
+        console.warn('deinit: websocket unsubscribe failed', e)
       }
-      /* // always reconcile wallet state after websocket ping interval
-      this.queue.pending.push([this.reconcileWalletState, undefined])
-      if (!this.queue.busy) {
-        return this.processEventQueue()
-      } */
-    }, 5000)
+      this.ws.close()
+    }
+    // The gate's chain-state source pointed at this manager's RAM copy;
+    // with no live manager runtime left, later gate calls degrade to the
+    // offline wall-clock fallback until the next `init` wires a fresh
+    // source.
+    setChainAnchorTipStateSource(null)
   }
-  /** Shutdown all active sockets and listeners */
-  deinit = async () => {
-    clearInterval(this.wsPingInterval)
-    this.wsUnsubscribeP2PKH(this.scriptPayload)
-    this.ws.close()
-  }
-  /** Update the wallet's chain state from the Chronik API */
+  /**
+   * Resync the wallet's chain state against the REST tip: one
+   * blockchainInfo fetch for the tip hash and height, then one tip-block
+   * fetch for its timestamp and chronik's node-served median-time-past.
+   * Run at init, on websocket reconnect, and on a block disconnect
+   * (DEV-669).
+   */
   private updateChainState = async () => {
     const blockchainInfo = await this.chronik.blockchainInfo()
-    this.chainState = blockchainInfo
+    const tipBlock = await this.chronik.block(blockchainInfo.tipHash)
+    this.chainState = {
+      tipHeight: blockchainInfo.tipHeight,
+      tipHash: blockchainInfo.tipHash,
+      tipTimestamp: Number(tipBlock.blockInfo.timestamp),
+      medianTimestamp: Number(tipBlock.blockDetails.medianTimestamp),
+    }
     return await saveChainState(this.chainState)
   }
   /**
-   * Handle incoming websocket messages from Chronik
+   * Handle incoming websocket messages from Chronik by queuing the right
+   * handler and starting (or joining) the queue drain. Handlers run
+   * strictly one at a time, so a block event can never interleave with a
+   * mempool event or a broadcast reconciliation.
    * @param msg WebSocket message from Chronik
    * @returns {void} Nothing
    */
@@ -489,67 +582,50 @@ class WalletManager {
       case 'BlockConnected':
         this.queue.pending.push([this.handleWsBlockConnected, msg.blockHash])
         break
+      case 'BlockDisconnected':
+        // A reorg removed a block: the ws payload carries only the
+        // removed hash, so the chain state resyncs against the REST tip.
+        this.queue.pending.push([this.handleWsBlockDisconnected, undefined])
+        break
       default:
         // always return when no handler to push to queue
         return
     }
-    // Try to resolve the queued `EventProcessor`s if not already busy doing so
-    if (!this.queue.busy) {
-      return await this.processEventQueue()
-    }
+    // Drain the queue (a no-op when a drain is already running; that
+    // drain picks up everything pushed so far)
+    return this.processEventQueue()
   }
   /**
-   * Processes the next event in the queue, executing its associated handler function.
-   * If there are more events in the queue after processing, recursively processes the next event.
-   * After all events are processed, saves the wallet state and marks the queue as no longer busy.
-   * @returns {Promise<void>} Promise that resolves when event processing is complete
+   * Handle the websocket reconnecting: resync the chain state and
+   * rebuild the UTXO cache through the queue. The chronik client
+   * resubscribes every stored subscription on reconnect (failoverProxy
+   * connectWs), so the chain state (blocks missed while disconnected)
+   * and the cache are what is stale.
    */
-  private processEventQueue = async (): Promise<void> => {
-    this.queue.busy = true
-    try {
-      const eventProcessor = this.queue.pending.shift()
-      assert(
-        eventProcessor,
-        `trying to execute a queued EventProcessor that doesn't exist`,
-      )
-      const [EventProcessor, EventData] = eventProcessor
-      await EventProcessor(EventData)
-    } catch (e) {
-      console.error(e)
-    }
-    // recursively process the next event in the queue
-    if (this.queue.pending.length > 0) {
-      return await this.processEventQueue()
-    }
-    // queue is no longer busy
-    this.queue.busy = false
+  private handleWsReconnect = async (): Promise<void> => {
+    console.warn('chronik websocket reconnected')
+    this.queue.pending.push([this.resyncAfterReconnect, undefined])
+    return this.processEventQueue()
+  }
+  /** Queued chain-state resync + UTXO-cache rebuild after a reconnect */
+  private resyncAfterReconnect: EventProcessor = async () => {
+    await this.updateChainState()
+    await this.resetUtxoCache()
   }
   /**
-   *
-   * @param event
-   * @param data
+   * Handles when a block is disconnected from the chain (a reorg): the
+   * ws payload carries only the removed hash, so the chain state
+   * resyncs against the REST tip (DEV-669).
    */
-  /*
-  pushMessageEventToQueue = async (
-    event: keyof WalletMessaging,
-    data: EventData,
-  ) => {
-    switch (event) {
-      case 'content-script:submitRankVote': {
-        this.queue.pending.push([this.handlePopupSubmitRankVote, data])
-        break
-      }
-      case 'popup:sendLotus': {
-        this.queue.pending.push([this.handlePopupSendLotus, data])
-        break
-      }
-    }
-    // Try to resolve the queued `EventProcessor`s if not already busy doing so
-    if (!this.queue.busy) {
-      return this.processEventQueue()
-    }
+  private handleWsBlockDisconnected: EventProcessor = async () => {
+    await this.updateChainState()
   }
-  */
+  /**
+   * Starts (or joins) the queue drain. The drain lives in wallet-queue
+   * and is the only place events execute.
+   */
+  private processEventQueue = async (): Promise<void> =>
+    drainEventQueue(this.queue)
   /**
    * Handles submitting a RANK vote transaction from the popup UI
    * @param data The RANK transaction parameters containing platform, profileId, sentiment, and optional postId/comment
@@ -558,9 +634,9 @@ class WalletManager {
   handlePopupSubmitRankVote: EventProcessor = async (
     data: EventData,
   ): Promise<string> => {
-    const { ranks, voteAmountXPI } = data as RankTransactionParams
+    const { ranks, voteAmountSats } = data as RankTransactionParams
     // craft and send RANK tx
-    const [tx, spentInputs] = await this.craftRankTx(ranks, voteAmountXPI)
+    const [tx, spentInputs] = await this.craftRankTx(ranks, voteAmountSats)
     // send tx
     const txid = await this.broadcastTx(tx.toBuffer())
     // remove the spent inputs from the wallet's UTXO cache
@@ -612,10 +688,10 @@ class WalletManager {
     // a payment to this wallet; already-cached outpoints are skipped; the
     // first wallet output wins.
     const receiveIdx = firstWalletReceiveIndex(tx, this.scriptHex, i =>
-      this.wallet.utxos.has(`${txid}_${i}`),
+      this.wallet.utxos.has(outpointKey({ txid, outIdx: i })),
     )
     if (receiveIdx === null) return
-    const outpoint = `${txid}_${receiveIdx}`
+    const outpoint = outpointKey({ txid, outIdx: receiveIdx })
     // `receiveIdx` is a valid index into `tx.outputs` returned by the scan
     const output = tx.outputs[receiveIdx]!
     console.log(
@@ -646,7 +722,7 @@ class WalletManager {
     const txid = data as string
     const tx = await this.chronik.tx(txid)
     for (let i = 0; i < tx.outputs.length; i++) {
-      const outpoint = `${txid}_${i}`
+      const outpoint = outpointKey({ txid, outIdx: i })
       const utxo = this.wallet.utxos.get(outpoint)
       if (utxo) {
         console.log(`RemovedFromMempool: removing utxo ${outpoint}`)
@@ -667,7 +743,7 @@ class WalletManager {
     const txid = data as string
     const tx = await this.chronik.tx(txid)
     for (let i = 0; i < tx.outputs.length; i++) {
-      const outpoint = `${txid}_${i}`
+      const outpoint = outpointKey({ txid, outIdx: i })
       const utxo = this.wallet.utxos.get(outpoint)
       if (utxo) {
         console.log(`Confirmed: updating utxo ${outpoint}`)
@@ -687,10 +763,15 @@ class WalletManager {
   /**
    * Handles when a block is connected to the blockchain
    * @param data String containing the block hash
-   * @returns void after updating the wallet's tip height and hash
+   * @returns void after updating the wallet's tip height, hash,
+   * timestamp, and the node-served median-time-past
    */
   private handleWsBlockConnected: EventProcessor = async (data: EventData) => {
     const blockHash = data as string
+    // The ws payload carries the block hash only, so this REST fetch
+    // serves the whole tip block state: height and timestamp from
+    // blockInfo, chronik's node-computed median-time-past from
+    // blockDetails (DEV-669).
     const block = await this.chronik.block(blockHash)
     console.log(
       `BlockConnected: updating tip height to ${block.blockInfo.height} with tipHash ${blockHash}`,
@@ -698,6 +779,8 @@ class WalletManager {
     this.chainState = {
       tipHeight: block.blockInfo.height,
       tipHash: blockHash,
+      tipTimestamp: Number(block.blockInfo.timestamp),
+      medianTimestamp: Number(block.blockDetails.medianTimestamp),
     }
     // save blockchain state to localStorage and return
     return await saveChainState(this.chainState)
@@ -711,7 +794,7 @@ class WalletManager {
     let total = BigInt(this.balance.total)
     let spendable = BigInt(this.balance.spendable)
     for (const { txid, outIdx } of spentInputs) {
-      const outpoint = `${txid}_${outIdx}`
+      const outpoint = outpointKey({ txid, outIdx })
       const utxo = this.wallet.utxos.get(outpoint)
       if (utxo) {
         total -= BigInt(utxo.value)
@@ -725,86 +808,58 @@ class WalletManager {
     }
   }
   /**
-   * Reconciles the wallet's state by validating and updating the UTXO cache and balance.
-   * This method:
-   * 1. Starts with current wallet balance
-   * 2. Removes any invalid/spent UTXOs from cache and subtracts their values from balance
-   * 3. Adds any new UTXOs found in the complete UTXO set and adds their values to balance
-   * 4. Updates the wallet's final balance
-   * @returns Promise that resolves when reconciliation is complete
+   * Reconciles the wallet's state against the Chronik API: drops UTXOs
+   * chronik no longer reports as unspent, adds UTXOs the cache is
+   * missing, and persists the cache. Balances are derived from the cache
+   * (the `balance` getter), so the persisted balance is exactly what the
+   * cache implies; v1's separate running total/spendable bookkeeping is
+   * gone (DEV-557).
    */
-  private reconcileWalletState = async () => {
-    // current balance
-    let total = BigInt(this.balance.total)
-    let spendable = BigInt(this.balance.spendable)
-    // Validate UTXO set against Chronik API, remove invalid UTXOs from cache
-    for await (const { txid, outIdx } of this.validateUtxos()) {
-      const outpoint = `${txid}_${outIdx}`
-      const utxo = this.wallet.utxos.get(outpoint)
-      if (utxo) {
+  private reconcileWalletState = async (): Promise<void> => {
+    // Validate UTXO set against Chronik API, remove spent UTXOs from cache
+    for await (const spent of this.validateUtxos()) {
+      const outpoint = outpointKey(spent)
+      if (this.wallet.utxos.delete(outpoint)) {
         console.log(`removing spent utxo ${outpoint} from cache`)
-        total -= BigInt(utxo.value)
-        spendable -= BigInt(utxo.value)
-        this.wallet.utxos.delete(outpoint)
       }
     }
     // Fetch missing UTXOs from Chronik API, add to cache
     for await (const utxo of this.fetchScriptUtxoSet()) {
-      const { txid, outIdx } = utxo.outpoint
-      const outpoint = `${txid}_${outIdx}`
+      const outpoint = outpointKey(utxo.outpoint)
       if (!this.wallet.utxos.has(outpoint)) {
         console.log(`adding new utxo ${outpoint} to cache`)
-        total += BigInt(utxo.value)
         this.wallet.utxos.set(outpoint, {
           value: utxo.value,
           height: utxo.blockHeight,
           isCoinbase: utxo.isCoinbase,
         })
-        if (this.isUtxoSpendable(utxo.outpoint)) {
-          spendable += BigInt(utxo.value)
-        }
       }
     }
-    // update the wallet balance
-    this.balance.total = total.toString()
-    this.balance.spendable = spendable.toString()
-    // save mutable wallet state to localStorage
+    // save mutable wallet state (derived balances included) to localStorage
     await saveMutableWalletState(this.mutableWalletState)
   }
   /**
    * Resets the UTXO cache to the complete UTXO set from the Chronik API.
-   * This method:
-   * 1. Queries the Chronik scriptEndpoint for all UTXOs associated with the wallet's script
-   * 2. Updates the wallet's UTXO cache with the fetched UTXOs
-   * 3. Recalculates and updates the wallet's total balance
+   * Used at init and after a websocket reconnect (queued either way).
    * @returns {Promise<void>}
    */
   private resetUtxoCache = async (): Promise<void> => {
     // clear wallet balance and UTXO cache
     console.log('resetting UTXO cache')
-    let total = 0n
-    let spendable = 0n
     this.wallet.utxos.clear()
     // fetch and store the complete UTXO set
     for await (const utxo of this.fetchScriptUtxoSet()) {
-      const { txid, outIdx } = utxo.outpoint
-      const outpoint = `${txid}_${outIdx}`
+      const outpoint = outpointKey(utxo.outpoint)
       console.log(`adding utxo ${outpoint} to cache`)
-      total += BigInt(utxo.value)
       this.wallet.utxos.set(outpoint, {
         value: utxo.value,
         height: utxo.blockHeight,
         isCoinbase: utxo.isCoinbase,
       })
-      if (this.isUtxoSpendable(utxo.outpoint)) {
-        spendable += BigInt(utxo.value)
-      }
     }
-    // update the wallet's balance
-    this.balance = {
-      total: total.toString(),
-      spendable: spendable.toString(),
-    }
+    // refresh the stored balance copy from the derived getter (the cache
+    // is the single source of truth; the stored copy is v1 carryover)
+    this.balance = this.balance
     console.log('UTXO cache reset complete')
   }
   /**
@@ -824,7 +879,8 @@ class WalletManager {
         continue
       }
       const { txid, outIdx } = outpoint
-      const { state } = results[i]
+      // `results[i]` is defined: `i` is indexed inside the `results.length` loop bound
+      const { state } = results[i]!
       switch (state) {
         case 'NO_SUCH_OUTPUT':
         case 'NO_SUCH_TX':
@@ -839,14 +895,12 @@ class WalletManager {
    *
    * This generator function:
    * 1. Queries the Chronik scriptEndpoint for all UTXOs associated with the wallet's script
-   * 2. Updates the wallet's UTXO cache with the fetched UTXOs
-   * 3. Recalculates and updates the wallet's total balance
+   * 2. Yields each UTXO for the caller to cache
    *
-   * If no UTXOs are found, the generator returns without making any changes.
    * Any errors during the API call are logged but not thrown, as UTXO fetching
    * is considered non-critical for wallet operation.
    *
-   * @returns {AsyncIterable<Utxo>} Generator that updates wallet state but yields nothing
+   * @returns {AsyncIterable<Utxo>} Generator yielding chronik UTXOs
    */
   private async *fetchScriptUtxoSet(): AsyncIterable<ChronikUtxo> {
     try {
@@ -854,7 +908,8 @@ class WalletManager {
       if (!result.length) {
         return
       }
-      const [{ utxos }] = result
+      // `result` has a first element: the `result.length` guard above returned otherwise
+      const [{ utxos }] = result as [ScriptUtxos]
       for (const utxo of utxos) {
         yield utxo
       }
@@ -914,6 +969,12 @@ class WalletManager {
   }): Output => {
     const sentimentBuf = toSentimentOpCode(sentiment)
     const platformBuf = toPlatformBuf(platform)
+    // Carried v1 behavior, pinned in the characterization suite
+    // (characterization-rank-opreturn.test.ts): the profileId is
+    // lowercased before encoding, so mixed-case input silently becomes
+    // lowercase on-chain. Preserving case would change the on-chain bytes
+    // the dashboard indexer and explorer parse; that is a protocol
+    // decision owned with the indexer, not a wallet-wave cleanup.
     const profileIdBuf = toProfileIdBuf(platform, profileId.toLowerCase())
     if (!sentimentBuf || !platformBuf || !profileIdBuf) {
       throw new Error('Invalid RANK output parameters')
@@ -929,6 +990,12 @@ class WalletManager {
     script.add(profileIdBuf)
     // Add postId bytes if applicable
     if (postId) {
+      // Carried v1 behavior, pinned in the characterization suite:
+      // toPostIdBuf emits the twitter postId as variable-length
+      // big-endian hex, which the SDK's own fromScriptRANK decoder cannot
+      // read back (RangeError). Padding it to a fixed width would change
+      // on-chain bytes the indexer parses; same protocol decision as the
+      // profileId case above.
       const postIdBuf = toPostIdBuf(platform, postId)
       if (postIdBuf) {
         script.add(postIdBuf)
@@ -945,7 +1012,7 @@ class WalletManager {
    */
   private craftRankTx = async (
     ranks: RankOutput[],
-    voteAmountXPI: string,
+    voteAmountSats: string,
   ): Promise<[Transaction, OutPoint[]]> => {
     const tx = new Transaction()
     // track the inputs used in the tx
@@ -956,7 +1023,7 @@ class WalletManager {
       if (!this.isUtxoSpendable({ txid, outIdx })) {
         continue
       }
-      const utxo = this.wallet.utxos.get(`${txid}_${outIdx}`)!
+      const utxo = this.wallet.utxos.get(outpointKey({ txid, outIdx }))!
       tx.addInput(
         new PublicKeyHashInput({
           prevTxId: txid,
@@ -984,7 +1051,7 @@ class WalletManager {
     const paidRankOutput = ranks.shift()!
     tx.addOutput(
       this.craftRankOutput({
-        satoshis: Number(voteAmountXPI),
+        satoshis: Number(voteAmountSats),
         ...paidRankOutput,
       }),
     )
@@ -999,28 +1066,21 @@ class WalletManager {
     }
 
     // Finalize tx
-    // ADR 004 rule 1: the split marker is the last output of every
-    // send-shaped transaction, rank votes included. A marker transaction
-    // is valid on both sides of the activation boundary, and the SDK
-    // slots the change output in before it and excludes the -2 from its
-    // value sums.
-    tx.addSplitMarker()
-    // Rule 2 of the split adoption: while the chain-anchor rule is
-    // active for the network (the gate in utils/chain-anchor: the node's
-    // median time past, computed from chronik, has reached the
-    // split-marker instant), every signature commits to the chain anchor;
-    // before that the signatures stay unanchored.
-    const rankChainAnchor = await networkChainAnchor()
-    if (rankChainAnchor) {
-      tx.chainAnchor(rankChainAnchor)
+    // ADR 004 rule 1, gated to the activation (DEV-630): the split
+    // marker rides a rank vote only while the chain-anchor and
+    // split-marker rule is active. The pre-activation node rejects the
+    // marker's -2 output outright (bad-txns-vout-negative), so an early
+    // vote carries no marker and the SDK slots the change output in
+    // last; once active, the marker is the final output and its -2 is
+    // excluded from the value sums.
+    if (await chainAnchorRuleActive()) {
+      tx.addSplitMarker()
     }
-    // The replay-protection fork id rides its own (earlier) instant: pin
-    // the fork id the signatures commit to while that rule is active.
-    const rankForkId = await networkForkId()
-    if (rankForkId !== null) {
-      tx.forkId = rankForkId as Transaction['forkId']
-    }
-    tx.sign(this.wallet.signingKey)
+    // Rules 2 and 3: one signing funnel for every tx path
+    // (wallet-signing) — the chain anchor and fork id gates are resolved
+    // per send against their own instants, and the signatures are
+    // SIGHASH_ALL only.
+    await signWithAdr004Gates(tx, this.wallet.signingKey)
     const verified = tx.verify()
     switch (typeof verified) {
       case 'boolean':
@@ -1033,17 +1093,22 @@ class WalletManager {
   }
   /**
    * Builds the unsigned send transaction shape (inputs, payout output,
-   * split marker) without resolving the gates or signing. Used directly
-   * for size estimation by `needsUtxoConsolidation` (a sync getter the
-   * popup RPC answers synchronously) and by {@link craftSendTx} for the
-   * real send.
+   * and, while the split-marker rule is active, the split marker last)
+   * without resolving the gates or signing. Used directly for size
+   * estimation by `needsUtxoConsolidation` (a sync getter the popup RPC
+   * answers synchronously) and by {@link craftSendTx} for the real send,
+   * which resolves the marker gate itself and passes the answer down.
    * @param outAddress The address to send the transaction to
    * @param outValue The value to send in the transaction
+   * @param includeSplitMarker Whether to append the split marker; defaults
+   * to true so sync size estimates stay on the safe (over-) side of the
+   * activation boundary — the real pre-activation send omits the marker
    * @returns The unsigned transaction and the inputs it spends
    */
   private buildSendTxShape = (
     outAddress: string | Address,
     outValue: number,
+    includeSplitMarker: boolean = true,
   ): [Transaction, OutPoint[]] => {
     const tx = new Transaction()
     // set some default tx params
@@ -1057,7 +1122,7 @@ class WalletManager {
       if (!this.isUtxoSpendable({ txid, outIdx })) {
         continue
       }
-      const utxo = this.wallet.utxos.get(`${txid}_${outIdx}`)!
+      const utxo = this.wallet.utxos.get(outpointKey({ txid, outIdx }))!
       tx.addInput(
         new PublicKeyHashInput({
           prevTxId: txid,
@@ -1093,20 +1158,28 @@ class WalletManager {
         script: WalletBuilder.scriptFromAddress(outAddress),
       }),
     )
-    // ADR 004 rule 1: the split marker is the last output of every send.
-    // A marker transaction is valid on both sides of the activation
-    // boundary, and the actual fee is computed by the SDK at
+    // ADR 004 rule 1, gated to the activation (DEV-630): the marker is
+    // the last output only while the chain-anchor and split-marker rule
+    // is active; the pre-activation node rejects the -2 output
+    // (bad-txns-vout-negative). The actual fee is computed by the SDK at
     // serialization, where the change output absorbs the marker's 34
-    // bytes (the -2 value is excluded from the value sums).
-    tx.addSplitMarker()
+    // bytes when it rides (the -2 value is excluded from the value
+    // sums).
+    if (includeSplitMarker) {
+      tx.addSplitMarker()
+    }
     return [tx, spentInputs]
   }
 
   /**
    * Crafts a send transaction with the given parameters: the unsigned
-   * shape from {@link buildSendTxShape}, then the chain-anchor and fork-id
-   * gates resolved against the node's median time past (utils/chain-anchor)
-   * before signing.
+   * shape from {@link buildSendTxShape}, signed through the ADR 004
+   * funnel (wallet-signing), which resolves the chain-anchor and fork-id
+   * gates against the node's median time past (utils/chain-anchor) and
+   * signs SIGHASH_ALL only. The split marker rides the shape only while
+   * the chain-anchor and split-marker rule is active (DEV-630); this
+   * async path resolves that gate and hands the answer to the sync
+   * builder.
    * @param outAddress The address to send the transaction to
    * @param outValue The value to send in the transaction
    * @returns {Transaction} The crafted send transaction
@@ -1115,23 +1188,12 @@ class WalletManager {
     outAddress: string | Address,
     outValue: number,
   ): Promise<[Transaction, OutPoint[]]> => {
-    const [tx, spentInputs] = this.buildSendTxShape(outAddress, outValue)
-    // Rule 2 of the split adoption: while the chain-anchor rule is
-    // active for the network (the gate in utils/chain-anchor: the node's
-    // median time past, computed from chronik, has reached the
-    // split-marker instant), every signature commits to the chain anchor;
-    // before that the signatures stay unanchored.
-    const sendChainAnchor = await networkChainAnchor()
-    if (sendChainAnchor) {
-      tx.chainAnchor(sendChainAnchor)
-    }
-    // The replay-protection fork id rides its own (earlier) instant: pin
-    // the fork id the signatures commit to while that rule is active.
-    const sendForkId = await networkForkId()
-    if (sendForkId !== null) {
-      tx.forkId = sendForkId as Transaction['forkId']
-    }
-    tx.sign(this.wallet.signingKey)
+    const [tx, spentInputs] = this.buildSendTxShape(
+      outAddress,
+      outValue,
+      await chainAnchorRuleActive(),
+    )
+    await signWithAdr004Gates(tx, this.wallet.signingKey)
     const verified = tx.verify()
     switch (typeof verified) {
       case 'boolean':
@@ -1148,9 +1210,12 @@ class WalletManager {
    * @returns True if the UTXO is spendable, false otherwise
    */
   private isUtxoSpendable = ({ txid, outIdx }: OutPoint): boolean => {
-    const utxo = this.wallet.utxos.get(`${txid}_${outIdx}`)!
+    const utxo = this.wallet.utxos.get(outpointKey({ txid, outIdx }))!
     if (utxo.isCoinbase) {
-      return this.chainState.tipHeight - utxo.height >= 100
+      // A mempool coinbase (height -1) is never mature. v1's arithmetic
+      // (`tip - (-1) >= 100`) treated it as spendable from tip 99 up;
+      // the rebuild closes that hole (wallet-utxo, DEV-557).
+      return isCoinbaseMature(this.chainState.tipHeight, utxo.height)
     }
     return true
   }
@@ -1169,7 +1234,7 @@ class WalletManager {
     // Gather all spendable low-value UTXOs
     const lowValueUtxos: { outpoint: OutPoint; utxo: Utxo }[] = []
     for (const { txid, outIdx } of this.outpoints) {
-      const utxo = this.wallet.utxos.get(`${txid}_${outIdx}`)!
+      const utxo = this.wallet.utxos.get(outpointKey({ txid, outIdx }))!
       if (
         this.isUtxoSpendable({ txid, outIdx }) &&
         BigInt(utxo.value) <= BigInt(CONSOLIDATION_THRESHOLD)
@@ -1181,6 +1246,13 @@ class WalletManager {
     if (lowValueUtxos.length === 0) {
       return { txids: [], spentInputs: [] }
     }
+
+    // One marker-gate resolution for the whole run (DEV-630): every
+    // chunk of one consolidation shares a shape, pre-activation chunks
+    // carry no marker (the node rejects the -2 output with
+    // bad-txns-vout-negative), and the fee estimate below stays on the
+    // safe over-side of the boundary either way.
+    const splitMarkerActive = await chainAnchorRuleActive()
 
     // For simplicity, consolidate all low-value UTXOs into a single transaction if possible
     // If too many inputs, split into multiple transactions
@@ -1220,8 +1292,10 @@ class WalletManager {
       }
       // Add a dummy output to estimate size
       tx.to(outAddress, Number(totalValue))
-      // A dummy split marker rides the estimate too, so the fee covers
-      // the 34 bytes it adds (ADR 004 rule 1).
+      // A dummy split marker rides the estimate on both sides of the
+      // activation boundary (ADR 004 rule 1, DEV-630): pre-activation
+      // the real chunk below carries none, so the 34 marker bytes become
+      // fee headroom — a safe over-estimate, never an under-cover.
       tx.addSplitMarker()
       const estimatedSize = tx.estimatedSize
       const fee = BigInt(estimatedSize * 2)
@@ -1233,24 +1307,16 @@ class WalletManager {
         continue
       }
       tx.to(outAddress, Number(outputValue))
-      // ADR 004 rule 1: the split marker is the last output of every
-      // send; its value (-2) is excluded from the SDK's value sums.
-      tx.addSplitMarker()
-      // Rule 2 of the split adoption: while the chain-anchor rule is
-      // active for the network (the gate in utils/chain-anchor), every
-      // signature commits to the chain anchor; before that the
-      // signatures stay unanchored.
-      const consolidateChainAnchor = await networkChainAnchor()
-      if (consolidateChainAnchor) {
-        tx.chainAnchor(consolidateChainAnchor)
+      // ADR 004 rule 1, gated to the activation (DEV-630): the split
+      // marker is the last output only while the chain-anchor and
+      // split-marker rule is active; its value (-2) is excluded from
+      // the SDK's value sums.
+      if (splitMarkerActive) {
+        tx.addSplitMarker()
       }
-      // ADR 003 rides the same gate (same instants): pin the fork id the
-      // signatures commit to while the rules are active for the network.
-      const consolidateForkId = await networkForkId()
-      if (consolidateForkId !== null) {
-        tx.forkId = consolidateForkId as Transaction['forkId']
-      }
-      tx.sign(this.wallet.signingKey)
+      // Rules 2 and 3: one signing funnel for every tx path
+      // (wallet-signing).
+      await signWithAdr004Gates(tx, this.wallet.signingKey)
       const verified = tx.verify()
       if (verified !== true) {
         // If not valid, skip this chunk
@@ -1269,4 +1335,5 @@ class WalletManager {
   }
 }
 
-export { WalletManager, WalletBuilder, WalletTools, UtxoCache }
+export { WalletManager, WalletBuilder, WalletTools }
+export type { UtxoCache }

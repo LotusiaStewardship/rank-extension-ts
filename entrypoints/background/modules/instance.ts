@@ -1,10 +1,17 @@
-import { AuthorizationData } from 'xpi-ts/lib/rank/api'
-import { Util } from '@/utils/functions'
+import type { AuthorizationData } from 'xpi-ts/lib/rank/api'
+// isSha256 was previously WXT-auto-imported from the utils layer; naming it
+// keeps this module importable outside WXT's generated import map (DEV-556).
+import { Util, isSha256 } from '@/utils/functions'
 import type { BlockDataSig } from '@/entrypoints/background/stores/instance'
 import type { ChainState } from '@/entrypoints/background/stores/wallet'
 
 /** blockhash or blockheight */
-const authenticateParam = /blockhash=([a-f0-9]{64})|blockheight=(\d{1,10})/g
+// DEV-559 decision (fix): the height digit run is matched in full and then
+// validated as a safe integer below, so a wide height parses exactly or the
+// challenge is rejected. v1's `\d{1,10}` silently truncated an 11-digit
+// height to its first ten digits; that sharp edge was pinned in
+// characterization-instance.test.ts until this wave fixed it.
+const authenticateParam = /blockhash=([a-f0-9]{64})|blockheight=(\d+)/g
 const authorizationHeaderDelimiter = ':::'
 const authorizationTTL = 420 // blocks
 // `WWW-Authenticate:` header types
@@ -45,6 +52,16 @@ class InstanceTools {
   }
   /**
    * Parse the `Authorization:` header to extract the `AuthorizationData` object
+   *
+   * DEV-559 decision (fix): the payload is the base64 form
+   * `toAuthorizationHeader` builds, so the parser decodes it before splitting
+   * on the delimiter, and a header the builder produced round-trips through
+   * the parser. v1 read the raw pre-base64 form, so a real built header could
+   * never be parsed back; that mismatch was pinned as a sharp edge in
+   * characterization-instance.test.ts until this wave fixed it. The builder's
+   * wire form is unchanged, so what reaches the API is byte-identical to v1.
+   * A payload that decodes to non-JSON still throws from JSON.parse (carried
+   * v1 behavior, pinned in the same file).
    * @param header - The `Authorization:` header
    * @returns The `AuthorizationData` object
    */
@@ -55,10 +72,12 @@ class InstanceTools {
       AuthorizationHeaderPrefix,
       string,
     ]
-    if (prefix !== 'Authorization') {
+    if (prefix !== 'Authorization' || !data) {
       return null
     }
-    const [authDataStr, signature] = data.split(authorizationHeaderDelimiter)
+    const [authDataStr, signature] = Util.base64
+      .decode(data)
+      .split(authorizationHeaderDelimiter)
     if (!authDataStr || !signature) {
       return null
     }
@@ -109,7 +128,10 @@ class InstanceTools {
         if (!isSha256(blockhash)) {
           return null
         }
-        if (isNaN(Number(blockheight))) {
+        // DEV-559 decision (fix): reject any height outside the safe-integer
+        // range instead of accepting a mangled value. The digit run is matched
+        // in full by `authenticateParam`, so an absurd challenge fails closed.
+        if (!Number.isSafeInteger(Number(blockheight))) {
           return null
         }
         return { blockhash, blockheight }

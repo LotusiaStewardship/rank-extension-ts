@@ -1,0 +1,93 @@
+/**
+ * Copyright 2025 The Lotusia Stewardship
+ * Github: https://github.com/LotusiaStewardship
+ * License: MIT
+ */
+
+/**
+ * The overlay widget's shadow stylesheet (Shadow Overlay context, ADR-006).
+ *
+ * This is the only stylesheet the content entrypoint imports, so with `cssInjectionMode: 'ui'`
+ * WXT compiles everything from here into the content script's CSS bundle and injects it INTO
+ * the shadow root at mount, rewriting document-root selectors to `:host` on the way in.
+ * Nothing from this file reaches the host document, which is what makes Tailwind's Preflight
+ * safe here: the reset applies inside the boundary only (ADR-006). Host-page effects live in
+ * `host-effects.css`, which is injected into `document.head` as a plain string instead.
+ *
+ * The chain is the documented plain-Vue consumption chain, the same one
+ * `entrypoints/popup/app.css` carries: Tailwind first so the theme's `@theme` mapping and the
+ * ui package's `@source` registration land in the same pass, then the token contract, then the
+ * component stylesheet entry. Tokens resolve inside the boundary because `@lotusia/theme`
+ * emits them on the shadow host as well as the document root (ADR-003).
+ *
+ * `source(none)` turns off Tailwind's automatic source detection, which otherwise scans every
+ * file Git does not ignore and would add a rule for a utility-named word in prose or a script.
+ * The `@source` below is the allowlist, and this boundary hosts only this entrypoint's islands,
+ * so this directory is the whole of it: `BlurredPostOverlay.vue`, `RankStrip.vue`, and
+ * `HiddenPostCard.vue` author the islands' classes, and `index.ts` sets classes only on host
+ * DOM that `host-effects.css` styles. The component subset comes from the ui package's own
+ * `@source "./"` registration on `dist/base.css`, which still applies under `source(none)`.
+ */
+@import "tailwindcss" source(none);
+@source "./";
+@import "@lotusia/theme";
+@import "@lotusia/ui/base.css";
+
+/*
+ * The editorial faces, bundled (DEV-649). The theme's token stack names
+ * Newsreader and IBM Plex Mono (ADR-004); both are OFL, so the faces ship
+ * with the extension instead of a remote link, which X's CSP forbids.
+ *
+ * The `src` paths are relative, not root-absolute like the popup and side
+ * panel declarations, and that difference is load-bearing: WXT fetches this
+ * stylesheet as text and injects it on the x.com document, so a root-absolute
+ * `/fonts/...` would resolve against x.com and never reach the extension.
+ * Vite processes the relative references and inlines the woff2 files as data
+ * URIs in the built CSS chunk (the woff2-only `assetsInlineLimit` hook in
+ * `wxt.config.ts`), which needs no extension id and no
+ * `web_accessible_resources` entry on either browser; x.com's CSP allows
+ * `data:` in `font-src`.
+ *
+ * The declarations never apply inside the shadow root itself: WXT's
+ * `splitShadowRootCss` moves every `@font-face` block out of the injected
+ * shadow CSS and into a `<style>` on the host document, which is where
+ * browsers expect font faces to be declared. The shadow tree then uses the
+ * document-registered faces. Family names match the theme tokens verbatim so
+ * `var(--font-mono)` and the `font-serif`/`font-mono` utilities resolve to
+ * them. The files are the latin subsets; glyphs outside the declared
+ * `unicode-range` fall back to the token stack's system faces, the same
+ * fallback the strip rendered before this shipped.
+ */
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../public/fonts/newsreader-latin-variable.woff2")
+    format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../public/fonts/ibm-plex-mono-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../../public/fonts/ibm-plex-mono-500-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}

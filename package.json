@@ -1,9 +1,13 @@
 {
   "name": "rank-extension-ts",
-  "description": "manifest.json description",
+  "description": "The Lotusia reputation extension: a Lotus wallet and vote surface for X (Twitter)",
   "private": true,
-  "version": "1.4.1-beta",
+  "version": "2.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=24.0.0 <25.0.0",
+    "npm": ">=11.0.0"
+  },
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox",
@@ -14,33 +18,34 @@
     "compile": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify": "vue-tsc --noEmit && vitest run",
-    "postinstall": "wxt prepare"
+    "typecheck": "node scripts/typecheck.mjs",
+    "verify": "npm run typecheck && npm run test && npm run build && npm run build:firefox",
+    "postinstall": "wxt prepare && node scripts/install-hooks.mjs"
   },
   "dependencies": {
+    "@lotusia/theme": "0.13.0",
+    "@lotusia/ui": "0.13.0",
     "vue": "3.5.13"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
     "@types/chrome": "0.0.321",
-    "@types/jquery": "3.5.32",
+    "@vitejs/plugin-vue": "5.2.4",
     "@webext-core/messaging": "2.2.0",
-    "@wxt-dev/module-vue": "1.0.2",
-    "autoprefixer": "10.4.21",
+    "@wxt-dev/module-vue": "1.0.3",
     "chronik-client": "0.19.0",
-    "flowbite": "3.1.2",
-    "flowbite-vue": "0.1.9",
-    "jquery": "3.7.1",
+    "jsdom": "31.2.0",
     "prettier": "3.5.3",
     "qrcode-vue3": "1.7.1",
-    "tailwindcss": "3.4.17",
+    "tailwindcss": "4.3.5",
     "typescript": "5.8.3",
     "typescript-eslint": "8.32.0",
-    "vite": "6.2.1",
+    "vite": "6.3.5",
     "vite-plugin-node-polyfills": "0.26.0",
     "vite-svg-loader": "5.1.0",
     "vitest": "4.1.10",
     "vue-tsc": "2.2.10",
-    "wxt": "0.19.29",
+    "wxt": "0.21.4",
     "xpi-ts": "0.5.0"
   }
 }

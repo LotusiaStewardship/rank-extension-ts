@@ -1,39 +1,30 @@
 # Ubiquitous language
 
-Last updated: 2026-12-15
-
-Terms used by the code, tests, and docs of this repository. Definitions follow
-the implementation; cross-repo protocol terms keep the meaning defined by
-`xpi-ts`.
+Terms shared across code, tests, ADRs, and product decisions in
+`rank-extension-ts`. Protocol-wide definitions originate in
+`monorepo/strategies/rank/GLOSSARY.md`; the dashboard's view of the same
+vocabulary lives in `rank-dashboard/docs/UBIQUITOUS_LANGUAGE.md`. Where a
+term appears in both, this file states the extension's side of it.
 
 | Term | Meaning | Notes |
 |---|---|---|
-| Background | The extension service worker entrypoint in `entrypoints/background/index.ts`, which owns the wallet manager and message handlers. | Runs with `persistent: true` and `type: 'module'`. |
-| RANK | The open protocol for decentralized reputation on the Lotus chain. A RANK transaction embeds platform, sentiment, profile ID, optional post ID, and burn amount in an `OP_RETURN` output. | Encoded with `xpi-ts/lib/lokad`; the paid output carries the vote amount and neutral outputs carry zero. |
-| Sentiment | Direction of a RANK vote: `positive`, `negative`, or `neutral`. | Stored in `data-sentiment` on injected buttons. `positive` and `negative` are paid votes; `neutral` outputs are free context outputs. |
-| Vote | A RANK transaction that records sentiment toward a post or profile. | The extension sends one paid output for the clicked post and up to two neutral outputs for other cached posts. |
-| Vote amount | XPI amount burned per vote, set by the `voteAmount` setting (default 100 XPI) and converted to satoshis before submission. | Minimum UI value is 1 XPI; `RANK_OUTPUT_MIN_VALUE` is 100,000,000 satoshis. |
-| Ranking | Signed RANK total for a profile or post, in satoshis, returned by the RANK API. | Below `DEFAULT_RANK_THRESHOLD` (0) a post can be blurred; profile ranking is compared with `autoHideThreshold` (default -5000 XPI). |
-| Vote ratio | Positive share of a profile's vote weight as a percentage (`toMinifiedPercent`). | `neutral` when ranking is 0; used for avatar badge colors and the positive vote ratio threshold. |
-| Profile | A social media identity on a platform, identified by `profileId`. | Avatar badges and auto-hide checks use profile ranking and vote ratio. |
-| Post | A single piece of content, identified by `postId` within its author's profile. | Post ranking, counts, and vote buttons are keyed by `profileId` and `postId`. |
-| Platform | Social platform identifier from `ScriptChunkPlatformUTF8`; only `twitter` is configured today. | `PlatformConfiguration.get('twitter')` and selectors are Twitter/X specific. |
-| ScriptPayload | 20-byte hex P2PKH script hash identifying the wallet's receive script. | Used as the API query parameter and as a namespace for metadata caches. |
-| Instance | The per-installation extension identity stored under `local:instance:*`. It includes a mined `instanceId`, creation data, runtime ID, start time, nonce, registration flag, and authorization header. | `newInstance` mines a SHA-256 hash with four leading hexadecimal zeros. |
-| Registration | The opt-in POST to `https://rank.lotusia.org/api/v1/instance/register` that sends the instance, wallet script payload, and a wallet signature. | Tracked by the `registered` storage item under key `local:instance:optin`. |
-| BlockDataSig | Server challenge and client authorization scheme for the RANK API. | `WWW-Authenticate: BlockDataSig blockhash=... blockheight=...` triggers a signature over authorization data; the header is base64 of `authData:::signature`; authorization expires after 420 blocks. |
-| PostMeta / ProfileMeta | Cached per-wallet metadata returned by the RANK API for a post or profile. | Stores `hasWalletUpvoted`, `hasWalletDownvoted`, vote satoshis, and for posts the upvoted and downvoted txids. |
-| Seed phrase | 12-word BIP39 mnemonic that backs the wallet. | Stored in extension local storage; the UI receives wallet state without secrets unless it asks for seed phrase or signing key. |
-| Signing key | Private key derived at BIP44 path 44'/10605'/0'/0/0, stored in WIF form. | Used by the background wallet to sign messages and transactions. |
-| UTXO | Unspent transaction output tracked in the wallet cache under the key `<txid>_<outIdx>`. | Coinbase UTXOs require 100 confirmations before spending; mempool UTXOs use height -1. |
-| Consolidation / defragment | A self-send transaction set that combines low-value UTXOs when the UTXO set would make one send exceed `WALLET_MAX_TX_SIZE` (100,000 bytes). | The popup loops `popup:needsUtxoConsolidation` and `popup:defragWallet` during initialization. |
-| Split marker | The fixed last output with value -2 satoshis on the marker script appended to every send-shaped transaction. | Never a payment or UTXO; `utils/marker.ts` excludes it from receive scanning. |
-| Chain anchor | The 32-byte block hash committed to signatures once the chain-anchor rule activates. | Selected per network by `networkChainAnchor` after the median-time-past gate. |
-| Fork ID | The replay-protection value pinned on signatures once the fork-id rule activates. | `networkForkId` returns `CHAIN_FORK_ID` or null. |
-| Median time past (MTP) | Median of the last 11 block timestamps, computed from Chronik and cached per tip. | Primary gate signal; the offline fallback uses wall clock plus a 2-hour margin. |
-| Auto blur | CSS blur and reveal overlay applied to a post whose ranking is below `DEFAULT_RANK_THRESHOLD` when `autoBlurPosts` is enabled. | The focused post of a thread is never blurred. |
-| Auto hide | Hiding a post from a profile whose reputation fails the profile threshold rules when `autoHideProfiles` is enabled. | Never hides the root post of a thread or content on the author's profile page, and requires a wallet downvote when `autoHideIfDownvoted` is enabled. |
-| Settings | Seven persisted user preferences stored under `local:settings:*` and represented as `Setting` objects with string values. | Shared contract between the settings page and the content script. |
-| Content script | The isolated-world script in `entrypoints/twitter.content` that attaches to X.com and mutates the DOM. | Matches `https://*.x.com/*` and `https://x.com/*` at `document_end`. |
-| Popup | The Vue UI in `entrypoints/popup` and `components/`. | Pages: home, receive, give, settings. |
-| XPI | Ticker symbol for Lotus. | Conversion helpers use 1 XPI = 1,000,000 satoshis and 6 decimal places; stored amounts are integer satoshi strings. |
+| **RANK** | Burn-to-vote curation protocol on the Lotus chain. | The extension casts RANK votes; on-chain net score is `satsPositive - satsNegative`. |
+| **RNKC** | On-chain comment and reply protocol layered on RANK. | Comment data rides supplemental OP_RETURN scripts (the SDK's RNKC codec); the v1 extension does not compose RNKC itself. |
+| **Burn** | Irrecoverable destruction of Lotus (`XPI`) attached to a vote transaction. | Weight of a vote; amounts are decimal satoshi strings parsed with `BigInt` (`1 XPI = 1,000,000 sats`). |
+| **Lotus / XPI** | The chain's native unit and its ticker. | UI shows six decimal places; the smallest unit is the satoshi. |
+| **Vote-to-Reveal (R1)** | Anti-herding rule: a visitor sees their own vote and Revealed state only after casting. | The extension is the cast side; the dashboard is the display side. |
+| **Endorse / Flag (R38)** | The symmetric curation verbs, rendered as positive and negative sentiment. | In v1 code these still appear as upvote/downvote and `satsUpvoted`/`satsDownvoted`; the rebuild renames to Endorse/Flag at the surface. |
+| **Sentiment** | The direction byte in a RANK OP_RETURN: positive OP_1, negative OP_0, neutral OP_16. | A neutral rank output carries value 0 and no burn. |
+| **Paid vote** | A RANK output worth the minimum paid value, 100 XPI. | `RANK_OUTPUT_MIN_VALUE`; the paid output is always the first rank output of the transaction. |
+| **Split marker** | The protocol bookkeeping output that closes a send-shaped transaction while the split-marker rule is active: value -2 on the marker P2PKH script, always the last output. Before activation the wallet omits it. | Never a payment, never a UTXO, excluded from balance sums (xpi-ts ADR 004). See `utils/marker.ts`, `utils/chain-anchor.ts`, and the marker characterization tests. |
+| **Chain anchor** | The replay-protection constant signatures commit to while the split-marker rule is active. | Gate in `utils/chain-anchor.ts`: the node's median-time-past against the activation instants, with a wall-clock offline fallback. The MTP is chronik-served per block and stored with the wallet's chain state; the gate reads the stored value with no per-send network call. |
+| **Chain state** | The wallet's stored latest block: tip height, hash, timestamp, and the node-served median-time-past. | Persisted under `local:wallet:*` and held as a RAM copy in the wallet manager; refreshed on BlockConnected and by the init/reconnect/disconnect resyncs (DEV-669). A stale value can only report INACTIVE (fail loud). |
+| **Migration gate / marker** | The pre-onboarding gate for an upgraded v1 wallet: a non-empty seed phrase with `local:migration:completed` absent opens the gate, and Continue writes the marker only. | Fresh installs and onboarding completion write the marker too; the content script's vote strip and the side panel's wallet-touching surfaces gate on the same marker (DEV-670, DEV-764). v1 keys stay in place (ADR-0003). |
+| **Fork id** | The replay-protection value signatures pin while that (earlier) rule is active. | Resolved independently of the chain anchor; on testnet the two instants split apart. |
+| **Consolidation** | Self-send transactions that merge low-value UTXOs (at or below 100 XPI) into larger ones, chunked at 600 inputs. | Triggered from the popup's defrag action; see the consolidation characterization tests. |
+| **BIP44 path** | The hardcoded derivation path `m/44'/10605'/0'/0/0`. | One address per wallet in v1; coin type 10605. Golden vectors in the characterization suite. |
+| **Seed phrase** | The BIP39 mnemonic backing the wallet, 12 to 24 words. | Held in browser storage inside Wallet; never leaves the extension runtime; never rendered by Curation. |
+| **Instance** | This installation of the extension, identified by a mined id. | `instanceId = sha256(runtimeId:startTime:nonce)` with four leading zero hex digits (difficulty 4 proof-of-work). |
+| **BlockDataSig** | The WWW-Authenticate challenge scheme the RANK API uses to authenticate an instance. | The extension replies with a base64 Authorization payload and a 420-block freshness window; see the instance characterization tests. |
+| **Connected (dashboard link)** | The dashboard state reached only through the authenticated `chrome.runtime` handshake. | Protocol v1 contract: dashboard ADR-0011 and `rank-dashboard/docs/specs/extension-protocol.md`; discovery over postMessage can never reach Connected. |
+| **Gateway origin** | The dashboard's production origin, `web.lotusia.org`. | The manifest's `externally_connectable` matches it; the handshake accepts no other page. |

@@ -1,6 +1,6 @@
 import type { ScriptChunkPlatformUTF8 } from 'xpi-ts/lib/lokad'
 import assert from 'assert'
-import { AuthorizationHeader } from '../modules/instance'
+import type { AuthorizationHeader } from '../modules/instance'
 const { defineItem, setItem, setItems, getItem, getItems } = storage
 // Storage value types
 type WxtStorageValueString = string
@@ -103,9 +103,11 @@ class InstanceStore {
    * @returns {Promise<string>}
    */
   async getAuthorizationHeader(): Promise<string> {
-    return await (
-      this.wxtStorageItems.authorizationHeader as WxtStorageItemString
-    ).getValue()
+    return (
+      (await (
+        this.wxtStorageItems.authorizationHeader as WxtStorageItemString
+      ).getValue()) ?? ''
+    )
   }
   /**
    * Set the `authorizationHeader` value in localStorage
@@ -120,7 +122,10 @@ class InstanceStore {
         this.wxtStorageItems.authorizationHeader as WxtStorageItemString
       ).setValue(authorizationHeader)
     } catch (e) {
-      console.error(`setAuthorizationHeader: ${authorizationHeader}:`, e)
+      // The value is a signed credential; never print it, only its shape.
+      console.error(
+        `setAuthorizationHeader: failed to store the header (${String(e)})`,
+      )
     }
   }
   /**
@@ -141,9 +146,6 @@ class InstanceStore {
         const storeKey = item.key.split(':').pop() as keyof ExtensionInstance
         instance[storeKey] = item.value
       }
-      //return Object.fromEntries(
-      //  entries.map(({ key, value }) => [key.split(':').pop(), value]),
-      //) as ExtensionInstance
     } catch (e) {
       console.error(`getInstance:`, e)
     }

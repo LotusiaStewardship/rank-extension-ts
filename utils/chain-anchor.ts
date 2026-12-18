@@ -4,10 +4,11 @@
  * (The rules were specified as ADR 004; this module is named for the
  * mechanisms — chain anchor, fork id, split marker — not the spec.)
  *
- * The split marker is appended to every send unconditionally: a marker
- * transaction is valid on both sides of the activation boundary (verified
- * on DEV-450/456), so the extension emits it from the first release on
- * the 0.5.0 SDK.
+ * The split marker is appended to a send only while the chain-anchor
+ * rule is active (DEV-630): the pre-activation node rejects the
+ * marker's negative-value output outright (bad-txns-vout-negative),
+ * overturning the DEV-450/456 both-sides finding, so the wallet gates
+ * the marker on the same instant this module resolves for the anchor.
  *
  * The signatures are different: an anchored signature (and a fork-id-pinned
  * one) fails before its rule activates and an unanchored one fails after,
@@ -20,17 +21,20 @@
  * ahead of mainnet but the chain anchor only 12 days ahead, so between the
  * two thresholds testnet signatures pin the fork id yet stay unanchored.
  *
- * Signal 1 — client-computed median-time-past (primary): the gate fetches
- * the last 11 block timestamps from chronik and takes their median exactly
- * the way lotusd computes MTP (6th of 11 sorted), cached per tip so the
- * expensive part only recomputes when the tip advances. A stale tip can
- * only compute a LOWER MTP, which reports INACTIVE — the fail-loud
- * direction: an unanchored/unpinned send is rejected loudly by a node
- * whose rules are already active, never silently accepted by one whose
- * rules are not.
+ * Signal 1 — the stored median-time-past (primary): chronik serves the
+ * node-computed MTP per block (`blockDetails.medianTimestamp`, sourced
+ * from bitcoind's `mediantime` header field), the wallet manager holds
+ * the RAM copy refreshed on every BlockConnected (one REST fetch per
+ * event) and by the init/reconnect/disconnect resync, and the gate reads
+ * that stored value with NO network round-trip on a send. A stale stored
+ * value can only sit BELOW the instant, which reports INACTIVE — the
+ * fail-loud direction: an unanchored/unpinned send is rejected loudly by
+ * a node whose rules are already active, never silently accepted by one
+ * whose rules are not.
  *
- * Signal 2 — offline fallback: when chronik is unreachable, the gate falls
- * back to wall clock past the instant plus a 2-hour margin. Wall clock
+ * Signal 2 — offline fallback: when no block state exists at all (nothing
+ * stored or no source wired), the gate falls back to wall clock past the
+ * instant plus a 2-hour margin. Wall clock
  * leads MTP, so this fallback — unlike the MTP signal — can be early as
  * well as late; the margin keeps it on the safe side of MTP's trail. It
  * still fails only in the loud direction: it either reports inactive (the
@@ -92,9 +96,6 @@ const CHAIN_ANCHOR_ACTIVATION_TIMES: Record<ScheduledNetwork, number> = {
  */
 const OFFLINE_FALLBACK_MARGIN_SECONDS = 2 * 60 * 60
 
-/** How many recent block timestamps the MTP median uses (lotusd: 11). */
-const MTP_BLOCK_SAMPLE_COUNT = 11
-
 /**
  * Regtest/dev override hook for tests: pin both the gate state and the
  * network the anchor is resolved for, regardless of the MTP signal and the
@@ -115,104 +116,63 @@ export function setChainAnchorGateOverride(
 }
 
 /**
- * The minimal chronik surface the gate needs, so callers can pass any
- * chronik client and tests can pass a fake. Matches `ChronikClient`'s
- * `blockchainInfo`/`blocks` shapes (`BlockInfo.timestamp` is a string).
+ * The stored tip block state the gate reads: tip height, hash, the
+ * block's own timestamp, and chronik's node-served median-time-past.
+ * This is the persisted chain state's tip-block shape; the wallet
+ * manager holds the RAM copy and hands a getter to it here.
  */
-export interface ChainAnchorTipProvider {
-  blockchainInfo(): Promise<{ tipHash: string; tipHeight: number }>
-  blocks(
-    startHeight: number,
-    endHeight: number,
-  ): Promise<Array<{ timestamp: string }>>
-}
-
-/**
- * The chronik client the gate consults for tips. Wired once when the
- * background wallet module constructs its chronik client; unset means the
- * gate degrades to the offline wall-clock fallback.
- */
-let tipProvider: ChainAnchorTipProvider | null = null
-
-export function setChainAnchorTipProvider(
-  provider: ChainAnchorTipProvider | null,
-): void {
-  tipProvider = provider
-}
-
-/**
- * lotusd's median-time-past over the last n block timestamps: sort them
- * and take the middle entry, rounding UP the index for even counts
- * (`pmedian[nCount/2]` with integer division; the 6th of 11 sorted
- * samples in the usual case). Accepts fewer than 11 samples for chains
- * shorter than that.
- */
-export function medianTimePastFromBlockTimes(timestamps: number[]): number {
-  if (timestamps.length === 0) {
-    throw new Error(
-      'medianTimePastFromBlockTimes: at least one block timestamp is required',
-    )
-  }
-  const sorted = [...timestamps].sort((a, b) => a - b)
-  return sorted[Math.floor(sorted.length / 2)]!
-}
-
-/** The cached MTP for one network, valid for exactly one tip. */
-interface MtpCacheEntry {
+export interface ChainAnchorTipState {
   tipHash: string
   tipHeight: number
-  mtp: number
-}
-
-const mtpCache = new Map<ChainAnchorNetwork, MtpCacheEntry>()
-
-/** Test/dev hook: drop the cached MTP so the next gate call recomputes. */
-export function resetChainAnchorMtpCache(): void {
-  mtpCache.clear()
+  tipTimestamp: number
+  medianTimestamp: number
 }
 
 /**
- * The current median-time-past for the network, computed from the tip
- * provider's last 11 blocks and cached per tip (recomputed only when the
- * tip changes). Throws when no provider is wired or chronik is
- * unreachable — callers decide how to degrade.
+ * The getter for the wallet manager's RAM copy of the chain state. Wired
+ * once when the background wallet module initializes; unset means the
+ * gate degrades to the offline wall-clock fallback. The getter returns
+ * `null` when no block state exists at all (a fresh wallet that has not
+ * resynced yet), which degrades the same way.
+ */
+let tipStateSource: (() => ChainAnchorTipState | null) | null = null
+
+export function setChainAnchorTipStateSource(
+  source: (() => ChainAnchorTipState | null) | null,
+): void {
+  tipStateSource = source
+}
+
+/**
+ * The current median-time-past for the network: chronik serves the
+ * node-computed MTP per block, so this reads the stored tip value
+ * directly — no network round-trip and no client-side median. Throws
+ * when no source is wired or the source reports no block state; callers
+ * decide how to degrade.
  */
 export async function chainAnchorMtp(
   network: ChainAnchorNetwork,
 ): Promise<number> {
-  if (!tipProvider) {
+  if (!tipStateSource) {
     throw new Error(
-      'chain-anchor gate: no chronik tip provider is wired, cannot compute median time past',
+      'chain-anchor gate: no chain-state source is wired, cannot read median time past',
     )
   }
-  const info = await tipProvider.blockchainInfo()
-  const cached = mtpCache.get(network)
-  if (
-    cached &&
-    cached.tipHeight === info.tipHeight &&
-    cached.tipHash === info.tipHash
-  ) {
-    return cached.mtp
+  const tipState = tipStateSource()
+  if (!tipState) {
+    throw new Error(
+      'chain-anchor gate: no stored block state exists yet, cannot read median time past',
+    )
   }
-  const startHeight = Math.max(0, info.tipHeight - (MTP_BLOCK_SAMPLE_COUNT - 1))
-  const blocks = await tipProvider.blocks(startHeight, info.tipHeight)
-  const mtp = medianTimePastFromBlockTimes(
-    blocks.map(block => Number(block.timestamp)),
-  )
-  mtpCache.set(network, {
-    tipHash: info.tipHash,
-    tipHeight: info.tipHeight,
-    mtp,
-  })
-  return mtp
+  return tipState.medianTimestamp
 }
 
 /**
  * Whether a gate whose activation instant is `instant` is active for the
  * network: the override wins first, regtest rides its per-node activation
- * flags (so the gate reports active by default there), then the
- * client-computed MTP decides exactly, and an unreachable chronik
- * degrades to the wall-clock fallback with the safety margin.
+ * flags (so the gate reports active by default there), then the stored
+ * node-served MTP decides exactly, and a missing block state degrades to
+ * the wall-clock fallback with the safety margin.
  */
 async function gateActive(
   network: ChainAnchorNetwork,
@@ -224,10 +184,10 @@ async function gateActive(
   try {
     return (await chainAnchorMtp(network)) >= instant
   } catch {
-    // chronik unreachable/timed out: the conservative offline fallback.
-    // Wall clock leads MTP, so the margin keeps this on the safe side of
-    // the boundary; a wrong answer can only ever fail loud (the node
-    // rejects the send), never lose funds.
+    // No chain-state source wired, or no block state stored yet: the
+    // conservative offline fallback. Wall clock leads MTP, so the margin
+    // keeps this on the safe side of the boundary; a wrong answer can
+    // only ever fail loud (the node rejects the send), never lose funds.
     return nowSeconds >= instant + OFFLINE_FALLBACK_MARGIN_SECONDS
   }
 }
@@ -235,7 +195,8 @@ async function gateActive(
 /**
  * Whether the chain-anchor rules are active for the network: the node's
  * median time past has reached the split-marker activation instant. Send
- * paths commit the chain anchor only while this is true.
+ * paths commit the chain anchor and append the split marker only while
+ * this is true (the marker gate, DEV-630).
  */
 export async function chainAnchorRuleActive(
   network: ChainAnchorNetwork = 'mainnet',

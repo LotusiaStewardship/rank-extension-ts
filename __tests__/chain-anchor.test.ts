@@ -1,13 +1,15 @@
 /**
- * The chain-anchor gate: MTP signal, offline fallback, and the two
- * activation instants per network (DEV-507 / DEV-520)
+ * The chain-anchor gate: stored-MTP signal, offline fallback, and the two
+ * activation instants per network (DEV-507 / DEV-520 / DEV-669)
  *
  * Each send resolves two gates against two instants — the fork id
  * (replay protection) and the chain anchor (split-marker rule). The
- * primary signal is the client-computed median of the last 11 block
- * timestamps, exactly lotusd's MTP; the offline fallback is wall clock
- * past the instant plus 2 hours, and only the fallback carries the
- * margin.
+ * primary signal is the stored median-time-past: chronik serves the
+ * node-computed MTP per block, the wallet manager holds the RAM copy
+ * (refreshed on BlockConnected and by the init/reconnect/disconnect
+ * resyncs), and the gate reads it with no network round-trip and no
+ * client-side median. The offline fallback is wall clock past the
+ * instant plus 2 hours, and only the fallback carries the margin.
  *
  * The instants pinned here are the SDK's chain constants:
  * - fork id: mainnet 1797886200, testnet 1796071800 (21 days early)
@@ -21,7 +23,7 @@
  * Reference: xpi-ts lib/bitcore/chain.ts
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import {
   CHAIN_FORK_ID,
   MAINNET_CHAIN_ANCHOR_HEX,
@@ -35,132 +37,130 @@ import {
   chainAnchorMtp,
   chainAnchorRuleActive,
   forkIdActive,
-  medianTimePastFromBlockTimes,
   networkChainAnchor,
   networkForkId,
-  resetChainAnchorMtpCache,
   setChainAnchorGateOverride,
-  setChainAnchorTipProvider,
+  setChainAnchorTipStateSource,
   type ChainAnchorNetwork,
-  type ChainAnchorTipProvider,
+  type ChainAnchorTipState,
 } from '@/utils/chain-anchor'
 
 // ─── Fixtures ───────────────────────────────────────────────────────────
 
-/** A fake chronik serving one fixed tip: the gate's whole tip surface. */
-function fakeProvider(
-  tip: { hash: string; height: number; timestamps: number[] },
-  calls?: { blockchainInfo: number; blocks: number },
-): ChainAnchorTipProvider {
+/** A stored tip block state whose node-served MTP is exactly `mtp`. */
+function storedTip(mtp: number, height = 1_500_000): ChainAnchorTipState {
   return {
-    async blockchainInfo() {
-      if (calls) calls.blockchainInfo++
-      return { tipHash: tip.hash, tipHeight: tip.height }
-    },
-    async blocks(startHeight: number, endHeight: number) {
-      if (calls) calls.blocks++
-      expect(endHeight).toBe(tip.height)
-      expect(startHeight).toBe(Math.max(0, tip.height - 10))
-      const span = endHeight - startHeight + 1
-      return tip.timestamps.slice(0, span).map(timestamp => ({
-        timestamp: String(timestamp),
-      }))
-    },
+    tipHash: `tip-${mtp}`,
+    tipHeight: height,
+    // The tip's own timestamp sits above its median by construction
+    tipTimestamp: mtp + 5,
+    medianTimestamp: mtp,
   }
 }
 
-/** A tip whose 11-block median is exactly `mtp`. */
-function tipWithMtp(mtp: number, height = 1_500_000) {
-  return {
-    hash: `tip-${mtp}`,
-    height,
-    timestamps: [
-      mtp - 5, mtp - 4, mtp - 3, mtp - 2, mtp - 1,
-      mtp, mtp + 1, mtp + 2, mtp + 3, mtp + 4, mtp + 5,
-    ],
+/** A source getter over one stored tip state, with an optional read counter. */
+function sourceFor(
+  tip: ChainAnchorTipState | null,
+  reads?: { count: number },
+): () => ChainAnchorTipState | null {
+  return () => {
+    if (reads) reads.count++
+    return tip
   }
 }
 
 /** Deterministic "now": far past the 2-hour offline margin. */
 const NOW = TESTNET_SPLIT_MARKER_ACTIVATION_TIME + 24 * 60 * 60
 
-beforeEach(() => {
-  resetChainAnchorMtpCache()
-})
-
 afterEach(() => {
   setChainAnchorGateOverride(null)
-  setChainAnchorTipProvider(null)
+  setChainAnchorTipStateSource(null)
 })
 
-// ─── Median-time-past computation ───────────────────────────────────────
+// ─── The stored-MTP read (DEV-669: storage-backed, no network) ──────────
 
-describe('medianTimePastFromBlockTimes', () => {
-  it('takes the exact 6th of 11 sorted samples (lotusd formula)', () => {
-    // Sorted input: median is the 6th
-    expect(medianTimePastFromBlockTimes([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20])).toBe(15)
+describe('chainAnchorMtp reads the stored tip block state', () => {
+  it('returns the node-served median-time-past exactly (no client-side median)', async () => {
+    setChainAnchorTipStateSource(sourceFor(storedTip(1_700_000_000)))
+    expect(await chainAnchorMtp('testnet')).toBe(1_700_000_000)
+    expect(await chainAnchorMtp('mainnet')).toBe(1_700_000_000)
   })
 
-  it('sorts unsorted input before taking the median', () => {
-    // The same 11 samples, unsorted: still the 6th of the sorted list
-    expect(medianTimePastFromBlockTimes([20, 13, 17, 10, 19, 15, 11, 18, 12, 16, 14])).toBe(15)
+  it('reads the RAM copy fresh on every call (no per-tip cache, no reset hook)', async () => {
+    const tip = storedTip(1_700_000_000)
+    const reads = { count: 0 }
+    setChainAnchorTipStateSource(sourceFor(tip, reads))
+    expect(await chainAnchorMtp('testnet')).toBe(1_700_000_000)
+    // The manager refreshes the stored value (e.g. a BlockConnected
+    // write); the next gate call picks it up with no cache to clear
+    tip.medianTimestamp = 1_700_000_002
+    expect(await chainAnchorMtp('testnet')).toBe(1_700_000_002)
+    expect(reads.count).toBe(2)
   })
 
-  it('rounds the middle index up for even counts (pmedian[n/2])', () => {
-    expect(medianTimePastFromBlockTimes([10, 20])).toBe(20)
-    expect(medianTimePastFromBlockTimes([30, 10, 40, 20])).toBe(30)
+  it('throws with no source wired (caller decides how to degrade)', async () => {
+    setChainAnchorTipStateSource(null)
+    await expect(chainAnchorMtp('testnet')).rejects.toThrow()
   })
 
-  it('works over fewer than 11 samples (young chains)', () => {
-    expect(medianTimePastFromBlockTimes([42])).toBe(42)
-    expect(medianTimePastFromBlockTimes([1, 2, 3])).toBe(2)
-  })
-
-  it('rejects an empty sample list', () => {
-    expect(() => medianTimePastFromBlockTimes([])).toThrow()
+  it('throws when no block state exists at all (fresh wallet)', async () => {
+    setChainAnchorTipStateSource(sourceFor(null))
+    await expect(chainAnchorMtp('testnet')).rejects.toThrow()
   })
 })
 
 // ─── Per-network activation instants ────────────────────────────────────
 
 describe('per-network fork-id instants', () => {
-  it('testnet fork id is ACTIVE at MTP >= 1796071800 (computed from block timestamps)', async () => {
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME)))
+  it('testnet fork id is ACTIVE at MTP >= 1796071800 (stored node-served MTP)', async () => {
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME)),
+    )
     expect(await forkIdActive('testnet', NOW)).toBe(true)
     // One sample past the instant flips the gate: MTP is exact
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME - 1)))
-    resetChainAnchorMtpCache()
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME - 1)),
+    )
     expect(await forkIdActive('testnet', NOW)).toBe(false)
   })
 
   it('mainnet fork id activates at 1797886200', async () => {
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(SPLIT_MARKER_ACTIVATION_TIME)))
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(SPLIT_MARKER_ACTIVATION_TIME)),
+    )
     expect(await forkIdActive('mainnet', NOW)).toBe(true)
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(SPLIT_MARKER_ACTIVATION_TIME - 1)))
-    resetChainAnchorMtpCache()
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(SPLIT_MARKER_ACTIVATION_TIME - 1)),
+    )
     expect(await forkIdActive('mainnet', NOW)).toBe(false)
   })
 })
 
 describe('per-network chain-anchor instants', () => {
   it('testnet chain anchor is ACTIVE at MTP >= 1796849400', async () => {
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(TESTNET_SPLIT_MARKER_ACTIVATION_TIME)))
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(TESTNET_SPLIT_MARKER_ACTIVATION_TIME)),
+    )
     expect(await chainAnchorRuleActive('testnet', NOW)).toBe(true)
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(TESTNET_SPLIT_MARKER_ACTIVATION_TIME - 1)))
-    resetChainAnchorMtpCache()
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(TESTNET_SPLIT_MARKER_ACTIVATION_TIME - 1)),
+    )
     expect(await chainAnchorRuleActive('testnet', NOW)).toBe(false)
   })
 
   it('mainnet chain anchor activates at 1797886200', async () => {
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(SPLIT_MARKER_ACTIVATION_TIME)))
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(SPLIT_MARKER_ACTIVATION_TIME)),
+    )
     expect(await chainAnchorRuleActive('mainnet', NOW)).toBe(true)
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(SPLIT_MARKER_ACTIVATION_TIME - 1)))
-    resetChainAnchorMtpCache()
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(SPLIT_MARKER_ACTIVATION_TIME - 1)),
+    )
     expect(await chainAnchorRuleActive('mainnet', NOW)).toBe(false)
   })
 
   it('regtest is active by default (rides the node activation flags)', async () => {
-    // No tip provider wired at all: regtest does not need one
+    // No chain-state source wired at all: regtest does not need one
     expect(await chainAnchorRuleActive('regtest', 0)).toBe(true)
     expect(await forkIdActive('regtest', 0)).toBe(true)
   })
@@ -168,9 +168,9 @@ describe('per-network chain-anchor instants', () => {
 
 // ─── Margin only on the offline fallback ────────────────────────────────
 
-describe('offline fallback (no chronik)', () => {
+describe('offline fallback (no block state)', () => {
   it('falls back to wall clock past the instant plus the 2-hour margin', async () => {
-    setChainAnchorTipProvider(null)
+    setChainAnchorTipStateSource(null)
     const instant = TESTNET_SPLIT_MARKER_ACTIVATION_TIME
     // Within the margin: inactive, even though wall clock is past the instant
     expect(await chainAnchorRuleActive('testnet', instant + 2 * 60 * 60 - 1)).toBe(false)
@@ -179,18 +179,15 @@ describe('offline fallback (no chronik)', () => {
     expect(await forkIdActive('testnet', TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME + 2 * 60 * 60)).toBe(true)
   })
 
-  it('degrades to the fallback when chronik throws', async () => {
-    setChainAnchorTipProvider({
-      blockchainInfo: () => Promise.reject(new Error('chronik down')),
-      blocks: () => Promise.reject(new Error('chronik down')),
-    })
+  it('degrades to the fallback when the source reports no block state (fresh wallet)', async () => {
+    setChainAnchorTipStateSource(sourceFor(null))
     const instant = TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME
     expect(await forkIdActive('testnet', instant + 2 * 60 * 60)).toBe(true)
     expect(await forkIdActive('testnet', instant + 2 * 60 * 60 - 1)).toBe(false)
   })
 
   it('the fallback never flips the gate early on mainnet', async () => {
-    setChainAnchorTipProvider(null)
+    setChainAnchorTipStateSource(null)
     expect(await chainAnchorRuleActive('mainnet', SPLIT_MARKER_ACTIVATION_TIME + 2 * 60 * 60 - 1)).toBe(false)
     expect(await chainAnchorRuleActive('mainnet', SPLIT_MARKER_ACTIVATION_TIME + 2 * 60 * 60)).toBe(true)
   })
@@ -198,7 +195,9 @@ describe('offline fallback (no chronik)', () => {
 
 describe('MTP signal carries no margin', () => {
   it('active exactly at the instant even though the wall clock is not past the fallback margin', async () => {
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(TESTNET_SPLIT_MARKER_ACTIVATION_TIME)))
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(TESTNET_SPLIT_MARKER_ACTIVATION_TIME)),
+    )
     // Wall clock still inside the fallback margin — irrelevant to the MTP signal
     expect(
       await chainAnchorRuleActive('testnet', TESTNET_SPLIT_MARKER_ACTIVATION_TIME + 60),
@@ -206,52 +205,16 @@ describe('MTP signal carries no margin', () => {
   })
 
   it('stale-backend safety: MTP below the instant means INACTIVE, whatever the wall clock says', async () => {
-    // Wall clock far past both instants; the tip's blocks sit in the
+    // Wall clock far past both instants; the stored value sits in the
     // testnet window (past the fork-id instant, just below the anchor
-    // instant), so the stale tip keeps the anchor INACTIVE
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(TESTNET_SPLIT_MARKER_ACTIVATION_TIME - 1000)))
+    // instant), so the stale stored tip keeps the anchor INACTIVE
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(TESTNET_SPLIT_MARKER_ACTIVATION_TIME - 1000)),
+    )
     expect(await chainAnchorRuleActive('testnet', NOW)).toBe(false)
     expect(await networkChainAnchor('testnet', NOW)).toBeNull()
     // The fork-id gate, whose instant is earlier, is already active
     expect(await networkForkId('testnet', NOW)).toBe(CHAIN_FORK_ID)
-  })
-})
-
-// ─── MTP cache: recompute only when the tip changes ─────────────────────
-
-describe('chainAnchorMtp cache', () => {
-  it('caches per tip: the blocks fetch happens once while the tip is unchanged', async () => {
-    const calls = { blockchainInfo: 0, blocks: 0 }
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(1_700_000_000), calls))
-    expect(await chainAnchorMtp('testnet')).toBe(1_700_000_000)
-    expect(await chainAnchorMtp('testnet')).toBe(1_700_000_000)
-    expect(calls.blockchainInfo).toBe(2)
-    expect(calls.blocks).toBe(1)
-  })
-
-  it('recomputes when the tip advances', async () => {
-    const calls = { blockchainInfo: 0, blocks: 0 }
-    const tip = tipWithMtp(1_700_000_000)
-    setChainAnchorTipProvider(fakeProvider(tip, calls))
-    expect(await chainAnchorMtp('testnet')).toBe(1_700_000_000)
-    tip.hash = 'tip-advanced'
-    tip.height += 1
-    tip.timestamps.push(tip.timestamps[10]! + 2)
-    tip.timestamps.shift()
-    expect(await chainAnchorMtp('testnet')).toBe(1_700_000_001)
-    expect(calls.blocks).toBe(2)
-  })
-
-  it('caches independently per network', async () => {
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(1_700_000_000)))
-    expect(await chainAnchorMtp('testnet')).toBe(1_700_000_000)
-    expect(await chainAnchorMtp('mainnet')).toBe(1_700_000_000)
-    // Both resolved; the cache holds one entry each
-  })
-
-  it('throws with no provider wired (caller decides how to degrade)', async () => {
-    setChainAnchorTipProvider(null)
-    await expect(chainAnchorMtp('testnet')).rejects.toThrow()
   })
 })
 
@@ -307,7 +270,7 @@ describe('setChainAnchorGateOverride', () => {
   })
 
   it('the override wins over an MTP that says inactive', async () => {
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(0))) // genesis tip, MTP 0
+    setChainAnchorTipStateSource(sourceFor(storedTip(0))) // genesis tip, MTP 0
     expect(await networkChainAnchor('mainnet', NOW)).toBeNull()
     setChainAnchorGateOverride({ active: true, network: 'testnet' })
     expect(await networkChainAnchor('mainnet', NOW)).toBe(TESTNET_CHAIN_ANCHOR_HEX)
@@ -343,8 +306,8 @@ describe('send-path gate resolution (fork id + anchor per the two instants)', ()
     // MTP between the testnet fork-id instant (1796071800) and the
     // testnet chain-anchor instant (1796849400) — the window the old
     // single-instant gate could not express
-    setChainAnchorTipProvider(
-      fakeProvider(tipWithMtp(TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME + 1)),
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME + 1)),
     )
     expect(await forkIdActive('testnet', NOW)).toBe(true)
     expect(await networkForkId('testnet', NOW)).toBe(CHAIN_FORK_ID)
@@ -353,13 +316,17 @@ describe('send-path gate resolution (fork id + anchor per the two instants)', ()
   })
 
   it('past both testnet instants: fork id and anchor both active', async () => {
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(TESTNET_SPLIT_MARKER_ACTIVATION_TIME + 1)))
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(TESTNET_SPLIT_MARKER_ACTIVATION_TIME + 1)),
+    )
     expect(await networkForkId('testnet', NOW)).toBe(CHAIN_FORK_ID)
     expect(await networkChainAnchor('testnet', NOW)).toBe(TESTNET_CHAIN_ANCHOR_HEX)
   })
 
   it('before both testnet instants: neither active (SDK auto policy in charge)', async () => {
-    setChainAnchorTipProvider(fakeProvider(tipWithMtp(TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME - 1)))
+    setChainAnchorTipStateSource(
+      sourceFor(storedTip(TESTNET_REPLAY_PROTECTION_ACTIVATION_TIME - 1)),
+    )
     expect(await networkForkId('testnet', NOW)).toBeNull()
     expect(await networkChainAnchor('testnet', NOW)).toBeNull()
   })

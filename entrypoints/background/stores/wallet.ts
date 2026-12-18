@@ -2,6 +2,7 @@ import assert from 'assert'
 // Storage value types
 type WxtStorageValueString = string
 type WxtStorageValueNumber = number
+type WxtStorageValueBoolean = boolean
 type WxtStorageValueObject = WalletBalance
 // Storage item definition types
 type WxtStorageItemString = ReturnType<
@@ -10,12 +11,16 @@ type WxtStorageItemString = ReturnType<
 type WxtStorageItemNumber = ReturnType<
   typeof storage.defineItem<WxtStorageValueNumber>
 >
+type WxtStorageItemBoolean = ReturnType<
+  typeof storage.defineItem<WxtStorageValueBoolean>
+>
 type WxtStorageItemObject = ReturnType<
   typeof storage.defineItem<WxtStorageValueObject>
 >
 type WxtStorageItem =
   | WxtStorageItemString
   | WxtStorageItemNumber
+  | WxtStorageItemBoolean
   | WxtStorageItemObject
 
 /** Object containing the total, spendable, and immature balances of the wallet */
@@ -36,12 +41,28 @@ export type WalletState = {
   balance: WalletBalance
   tipHeight: WxtStorageValueNumber
   tipHash: WxtStorageValueString
+  /** Timestamp of the tip block (DEV-669 chain state) */
+  tipTimestamp: WxtStorageValueNumber
+  /**
+   * Median-time-past of the last 11 blocks, served by chronik per block
+   * (DEV-669 chain state); the chain-anchor gate reads the stored value
+   */
+  medianTimestamp: WxtStorageValueNumber
 }
-export type ChainState = Pick<WalletState, 'tipHeight' | 'tipHash'>
+export type ChainState = Pick<
+  WalletState,
+  'tipHeight' | 'tipHash' | 'tipTimestamp' | 'medianTimestamp'
+>
 export type MutableWalletState = Pick<WalletState, 'utxos' | 'balance'>
 export type UIWalletState = Omit<
   WalletState,
-  'seedPhrase' | 'xPrivkey' | 'signingKey'
+  | 'seedPhrase'
+  | 'xPrivkey'
+  | 'signingKey'
+  // The tip block's own timestamp and the node-served median-time-past
+  // are chain-internal (DEV-669 gate input), never rendered by the UI
+  | 'tipTimestamp'
+  | 'medianTimestamp'
 >
 
 export const DefaultWalletState: WalletState = {
@@ -58,12 +79,27 @@ export const DefaultWalletState: WalletState = {
   },
   tipHeight: 0,
   tipHash: '',
+  tipTimestamp: 0,
+  medianTimestamp: 0,
 }
 
 class WalletStore {
   private wxtStorageItems: Record<keyof WalletState, WxtStorageItem>
+  /**
+   * Confirmation that the user backed up the recovery phrase (DEV-632).
+   * Deliberately outside `wxtStorageItems`: it is not wallet state, so the
+   * wholesale wallet saves and loads must never carry it. The popup reads
+   * it for the backup reminder; the onboarding flow writes it.
+   */
+  private backupConfirmedItem: WxtStorageItemBoolean
 
   constructor() {
+    this.backupConfirmedItem = storage.defineItem<WxtStorageValueBoolean>(
+      'local:wallet:backupConfirmed',
+      {
+        init: () => false,
+      },
+    )
     this.wxtStorageItems = {
       seedPhrase: storage.defineItem<WxtStorageValueString>(
         'local:wallet:seedPhrase',
@@ -125,6 +161,21 @@ class WalletStore {
           init: () => '',
         },
       ),
+      // DEV-669 chain state: the tip block's own timestamp and chronik's
+      // node-served median-time-past, persisted so the chain-anchor gate
+      // reads storage through the manager instead of the network.
+      tipTimestamp: storage.defineItem<WxtStorageValueNumber>(
+        'local:wallet:tipTimestamp',
+        {
+          init: () => 0,
+        },
+      ),
+      medianTimestamp: storage.defineItem<WxtStorageValueNumber>(
+        'local:wallet:medianTimestamp',
+        {
+          init: () => 0,
+        },
+      ),
     }
   }
   async setScripthex(scriptHex: string) {
@@ -158,6 +209,30 @@ class WalletStore {
   /** Popup UI tracks changes to tip hash */
   get tipHashStorageItem() {
     return this.wxtStorageItems.tipHash
+  }
+  /**
+   * The backup confirmation flag's storage item (DEV-632). The popup reads
+   * and watches it for the backup reminder; the onboarding flow writes it.
+   * @returns {WxtStorageItemBoolean}
+   */
+  get backupConfirmedStorageItem(): WxtStorageItemBoolean {
+    return this.backupConfirmedItem
+  }
+  /**
+   * Read the backup confirmation flag
+   * @returns {Promise<boolean>} `true` once the user confirmed the backup
+   */
+  async getBackupConfirmed(): Promise<boolean> {
+    return (await this.backupConfirmedItem.getValue()) ?? false
+  }
+  /**
+   * Write the backup confirmation flag (DEV-634). The onboarding flow
+   * sets it once the user confirmed the backup; the glance's backup
+   * reminder reads the same flag and clears.
+   * @param confirmed - The new confirmation state
+   */
+  async setBackupConfirmed(confirmed: boolean) {
+    await this.backupConfirmedItem.setValue(confirmed)
   }
   /** Returns `true` if a wallet has already been initialized, `false` otherwise */
   hasSeedPhrase = async () => {
@@ -232,13 +307,13 @@ class WalletStore {
         assert(item, 'item is undefined.. corrupt walletStore?')
         const storeKey = item.key.split(':').pop() as keyof WalletState
         assert(storeKey, `walletStore key incorrectly formatted: ${storeKey}`)
-        // disabling this assertion fixes localStorage regression introduced in 0.4.0-alpha (i.e. scriptHex, scriptPayload)
-        //assert(item.value, `tried to get value for ${item.key}, got "${item.value}"`)
         switch (storeKey) {
           case 'balance':
             walletState[storeKey] = item.value as WxtStorageValueObject
             break
           case 'tipHeight':
+          case 'tipTimestamp':
+          case 'medianTimestamp':
             walletState[storeKey] = item.value as WxtStorageValueNumber
             break
           // default to string storage values

@@ -3,35 +3,60 @@
 ## Setup
 
 ```sh
-mise install
-npm ci
+npm install
 npm run verify
 ```
 
-`npm ci` installs the locked dependencies and runs `wxt prepare` through the
-`postinstall` hook. `npm run verify` is the contract: it runs
-`vue-tsc --noEmit` and `vitest run`, the same command CI runs.
+`npm install` also activates this clone's git hooks from `.githooks/`
+(conventional commit title and DCO sign-off, plus a secret-shaped
+filename check on staged files).
+
+## Toolchain
+
+Node 24 (`.nvmrc`, mirrored by `mise.toml`) and npm 11. The `engines`
+field in `package.json` records the same floor; `npm ci` installs
+exactly from `package-lock.json`, and CI builds from the same lockfile.
+
+Optional: the `justfile` recipes wrap the npm scripts one for one (`just
+verify`, `just build-firefox`, and so on); package.json stays the single
+source of truth.
 
 ## Branches
 
-- Branch from `master`, keep it alive for less than two days.
-- One logical change per branch. If it needs a week, ship it behind a flag.
+- Branch from `master` (or the epic branch your work belongs to), keep
+  branches short-lived.
+- One logical change per branch; the branch name carries the Linear
+  card, for example `maff1989/dev-556-v2-w0-substrate-and-characterization-tests`.
 
 ## Commits
 
-Use `type(scope): summary` with types `feat`, `fix`, `docs`, `refactor`,
-`test`, and `chore`. Sign commits off with `git commit -s` so every commit
-carries a `Signed-off-by` trailer.
+`type(scope): summary` with a DCO sign-off. Types: `feat`, `fix`,
+`docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`, `revert`.
+
+```sh
+git commit -s
+```
+
+The `commit-msg` hook rejects an unconventional title or a missing
+`Signed-off-by` trailer.
 
 ## Before you commit
 
-- [ ] `npm run verify` passes
+- [ ] `npm run verify` passes (typecheck with a shrink-only baseline,
+      vitest, both target builds)
 - [ ] New behavior has a test that fails without the change
-- [ ] No generated files staged (`.wxt/`, `.output/`, `dist/`)
+- [ ] Characterization tests still pass; a changed pinned value means a
+      deliberate, reviewed protocol or behavior change, never a cleanup
+- [ ] Shared domain docs updated if a term, boundary, or contract
+      changed (`docs/CONTEXT_MAP.md`, `docs/UBIQUITOUS_LANGUAGE.md`,
+      `docs/contexts/*/CONTEXT.md`)
+- [ ] No generated files staged (`package-lock.json` is the exception:
+      commit it)
 
-## Pull requests
+## What does not belong here
 
-Keep pull requests small and review them for design before style. Link the
-issue or task the change closes. Do not load a built extension in a browser to
-test a pull request: its background registers an instance with the live API and
-initializes a wallet.
+The extension owns keys, wallet state, curation votes, and the
+dashboard-extension handshake. It does not index the chain, compute
+rankings, or render the public dashboard; those live in
+`rank-backend-ts` and `rank-dashboard`. Protocol and SDK changes belong
+in `xpi-ts`, consumed here through a pinned release.
