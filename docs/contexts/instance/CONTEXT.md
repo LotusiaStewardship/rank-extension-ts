@@ -1,6 +1,6 @@
 # instance context contract
 
-Last updated: 2026-12-15
+Last updated: 2026-12-18
 
 ## Responsibility
 
@@ -20,7 +20,7 @@ Owns the extension instance identity and its relationship with the Lotusia Stewa
 - Instance state is stored under `local:instance:*` keys (`instanceId`, `createdAt`, `runtimeId`, `startTime`, `nonce`, `registered`, `authorizationHeader`). The registration flag uses the storage key `local:instance:optin`.
 - A wallet initialization creates an instance only when `instanceStore.getInstanceId()` is empty, and clears `authorizationHeader` on wallet initialization.
 - BlockDataSig parsing requires a `WWW-Authenticate` header with scheme `BlockDataSig` carrying a 64-hex `blockhash` and numeric `blockheight`. An authorization header is base64 of `<authData JSON>:::<signature>`, and authorization expires after 420 blocks from `chainState.tipHeight`.
-- Registration POSTs to `https://rank.lotusia.org/api/v1/instance/register` with the stored instance fields, the wallet `scriptPayload`, and the provided signature; the caller sets the registered flag from the opt-in answer before the request.
+- Registration POSTs to `https://rank.lotusia.org/api/v1/instance` with the stored instance fields, the wallet `scriptPayload`, and the provided signature; the caller sets the registered flag from the opt-in answer before the request.
 - Post metadata is keyed by `platform:profileId:postId` in memory and `local:instance:<scriptPayload>:postMetaCache:<platform>:<profileId>:<postId>` in storage; profile metadata uses `platform:profileId` and `profileMetaCache` storage keys.
 
 ## Contracts

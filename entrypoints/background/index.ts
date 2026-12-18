@@ -358,7 +358,7 @@ export default defineBackground({
     ) {
       // send HTTP POST request with instance info to receive onboarding
       const result = await fetch(
-        'https://rank.lotusia.org/api/v1/instance/register',
+        'https://rank.lotusia.org/api/v1/instance',
         {
           method: 'post',
           headers: {
