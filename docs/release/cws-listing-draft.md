@@ -82,20 +82,26 @@ PNG); the 128 pixel icon is the listing icon.
 
 ## Permissions justifications
 
-Reviewer-facing text for the dashboard's permission prompts:
+Reviewer-facing text for the dashboard's permission prompts. The entries
+below cover every permission, host permission, content script, and
+externally connectable origin in the built Chrome manifest:
 
 - storage: wallet state, settings, and vote history are stored locally
   in the browser.
-- Host access to rank.lotusia.org: fetches post and profile rankings
-  and submits registration.
-- Host access to chronik.lotusia.org: reads chain state and broadcasts
-  vote and send transactions.
-- Content script on x.com: reads post and profile identity from the
-  page to show reputation and to place the vote controls.
-- Content script on web.lotusia.org: answers the dashboard's presence
-  handshake.
-- Externally connectable for web.lotusia.org only: the dashboard
-  connects to the extension to show live presence. The protocol
+- sidePanel: opens the workspace side panel on the active tab when you
+  choose Open workspace from the popup. The side panel holds the wallet,
+  votes, and settings.
+- Host permission `*://rank.lotusia.org/api/v1/*`: fetches post and
+  profile rankings and submits registration.
+- Host permission `*://chronik.lotusia.org/*`: reads chain state and
+  broadcasts vote and send transactions.
+- Content script on `https://*.x.com/*` and `https://x.com/*`
+  (document_end): reads post and profile identity from the page to show
+  reputation and to place the vote controls.
+- Content script on `https://web.lotusia.org/*` (document_start):
+  answers the dashboard's presence handshake.
+- Externally connectable for `https://web.lotusia.org/*` only: the
+  dashboard connects to the extension to show live presence. The protocol
   carries version numbers and capability flags only.
 
 ## Data disclosures draft
