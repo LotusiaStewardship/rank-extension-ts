@@ -510,11 +510,16 @@ class WalletManager {
     await this.ws.waitForOpen()
     this.wsSubscribeP2PKH(this.scriptPayload)
     // Start the keep-alive supervisor: reopen a dying socket and hand
-    // every tick to the wallet as a queued reconciliation. The queue
-    // serializes the work, so a tick is never dropped mid-drain.
+    // every tick to the wallet as a queued reconciliation. A reopen
+    // bypasses the client's own retry path, so it resyncs the chain state
+    // before the reconciliation. The queue serializes the work, so a tick
+    // is never dropped mid-drain.
     this.wsPing = startWsPingSupervisor({
       ws: this.ws,
-      onTick: () => {
+      onTick: reopened => {
+        if (reopened) {
+          this.queue.pending.push([this.updateChainState, undefined])
+        }
         this.queue.pending.push([this.reconcileWalletState, undefined])
         return this.processEventQueue()
       },

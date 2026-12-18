@@ -77,6 +77,8 @@ describe('startWsPingSupervisor', () => {
     startWsPingSupervisor({ ws: fake.ws, onTick, intervalMs: 100 })
     await vi.advanceTimersByTimeAsync(250)
     expect(onTick).toHaveBeenCalledTimes(2)
+    expect(onTick).toHaveBeenNthCalledWith(1, false)
+    expect(onTick).toHaveBeenNthCalledWith(2, false)
     expect(fake.closeCalls).toBe(0)
     expect(fake.reopenCalls).toBe(0)
   })
@@ -90,6 +92,7 @@ describe('startWsPingSupervisor', () => {
     expect(fake.closeCalls).toBe(1)
     expect(fake.reopenCalls).toBe(1)
     expect(onTick).toHaveBeenCalledTimes(1)
+    expect(onTick).toHaveBeenCalledWith(true)
   })
 
   it('reopens a CLOSING socket too', async () => {
@@ -101,6 +104,7 @@ describe('startWsPingSupervisor', () => {
     expect(fake.closeCalls).toBe(1)
     expect(fake.reopenCalls).toBe(1)
     expect(onTick).toHaveBeenCalledTimes(1)
+    expect(onTick).toHaveBeenCalledWith(true)
   })
 
   it('ticks after a forced reopen (reconciliation is never skipped)', async () => {
@@ -110,6 +114,7 @@ describe('startWsPingSupervisor', () => {
     startWsPingSupervisor({ ws: fake.ws, onTick, intervalMs: 100 })
     await vi.advanceTimersByTimeAsync(100)
     expect(onTick).toHaveBeenCalledOnce()
+    expect(onTick).toHaveBeenCalledWith(true)
   })
 
   it('a failing connection probe is logged, never thrown', async () => {
