@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The glance header (DEV-632): the type-only wordmark and the balance
+ * The glance header: the type-only wordmark and the balance
  * badge, one 52px row. The design model has no monogram here; a 380px
  * header spends its width on the brand and the balance.
  */

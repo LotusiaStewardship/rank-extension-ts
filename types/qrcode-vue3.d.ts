@@ -1,5 +1,5 @@
 /**
- * Typed boundary for `qrcode-vue3` (DEV-396).
+ * Typed boundary for `qrcode-vue3`.
  *
  * The package ships untypechecked `.ts` sources that `vue-tsc` pulls into the
  * program through its `src/index.d.ts`, producing 15 errors inside

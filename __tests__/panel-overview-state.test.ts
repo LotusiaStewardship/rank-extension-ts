@@ -1,5 +1,5 @@
 /**
- * Unit: the Overview page's seven-state resolution (DEV-631).
+ * Unit: the Overview page's seven-state resolution.
  *
  * The gate iterates the contract's SURFACE_STATES and proves each state is
  * reachable and named by the resolvers: the ledger region resolves

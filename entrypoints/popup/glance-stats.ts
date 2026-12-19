@@ -1,10 +1,10 @@
 /**
- * The glance's stats fetch (DEV-632).
+ * The glance's stats fetch.
  *
  * The RANK API answers the wallet summary request with 401 plus a
  * `WWW-Authenticate: BlockDataSig` challenge when the stored authorization
  * header is stale. This composition runs the one retry round the stats
- * auth (DEV-559) defines: answer the challenge with a freshly signed
+ * auth defines: answer the challenge with a freshly signed
  * header, retry once, and hand the popup either the summary or a failure
  * it can classify:
  *
@@ -56,27 +56,34 @@ export type GlanceStatsDeps = {
 }
 
 /**
- * Fetch the wallet activity summary, retrying a rejected header once
+ * Fetch the wallet activity summary list, retrying a rejected header once
  * through the BlockDataSig challenge round
  * @param deps - The endpoint, the stored header, and the challenge collaborators
- * @returns The wallet activity summary
+ * @returns The wallet activity summaries; the endpoint always answers an array
  * @throws {TypeError} When the network itself fails: the glance's offline signal
  * @throws {StatsChallengeError} When the API answers but no summary comes back
  */
 export const fetchGlanceStats = async (
   deps: GlanceStatsDeps,
-): Promise<GlanceStats> => {
+): Promise<GlanceStats[]> => {
   const fetchJson = deps.fetchJson ?? authorizedFetch
   const attempt = (header: string) =>
     fetchJson(deps.url, { Authorization: header })
   try {
-    return (await attempt(deps.authorizationHeader)) as GlanceStats
+    return (await attempt(deps.authorizationHeader)) as GlanceStats[]
   } catch (rejection) {
     // the network failing is the offline signal; pass it through untouched
     if (rejection instanceof TypeError) {
       throw rejection
     }
-    // authorizedFetch throws the 401 response Headers for the challenge round
+    // authorizedFetch throws the 401 response Headers for the challenge
+    // round; any other failure (non-2xx status, bad JSON) is a stats error
+    if (
+      !rejection ||
+      typeof (rejection as Headers).get !== 'function'
+    ) {
+      throw new StatsChallengeError('authorized stats request failed')
+    }
     const challenge = deps.parseChallenge(rejection as Headers)
     if (!challenge) {
       throw new StatsChallengeError(
@@ -91,7 +98,7 @@ export const fetchGlanceStats = async (
     )
     await deps.storeAuthorizationHeader?.(header)
     try {
-      return (await attempt(header)) as GlanceStats
+      return (await attempt(header)) as GlanceStats[]
     } catch (retryRejection) {
       if (retryRejection instanceof TypeError) {
         throw retryRejection

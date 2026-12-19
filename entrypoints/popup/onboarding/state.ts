@@ -1,5 +1,5 @@
 /**
- * The onboarding flow's pure decisions (DEV-634).
+ * The onboarding flow's pure decisions.
  *
  * The first run is six steps at 380x600 (mockup frames 6 to 12): welcome,
  * create or import, confirm the backup, register or not now, vote amount,
@@ -10,7 +10,7 @@
  * the popup's own Settings rule (v1 `validateSeedPhrase`): a BIP39
  * mnemonic the wallet module accepts, within the supported word count.
  * The import step asks for the twelve words one field at a time
- * (DEV-647, patterned on lotus-web-wallet's restore modal); each word is
+ * (patterned on lotus-web-wallet's restore modal); each word is
  * checked against the BIP39 English wordlist the wallet module itself
  * carries, and the assembled phrase still goes through
  * `evaluateImportPhrase`, so the phrase rule is written once. A paste

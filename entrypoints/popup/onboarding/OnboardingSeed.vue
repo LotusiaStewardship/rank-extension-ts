@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 /**
- * The onboarding create step (DEV-634, mockup frame 07): the generated
+ * The onboarding create step (mockup frame 07): the generated
  * 12 words in a grid, the consequence named above the grid, the hide
  * toggle, and the checkbox as the gate. The shell's pinned footer owns
  * the Back and Continue actions, and Continue stays disabled until the
- * sentence has been read, so no second dialog is needed (DEV-652). The
+ * sentence has been read, so no second dialog is needed. The
  * words the grid shows are the real generated phrase; the mockup's
  * placeholder fineprint does not apply.
  */

@@ -1,5 +1,5 @@
 /**
- * Wiring: the v1-to-v2 migration gate across surfaces (DEV-670, DEV-764).
+ * Wiring: the v1-to-v2 migration gate across surfaces.
  *
  * The background entrypoint, the popup shell, the onboarding flow, and
  * the content script cannot be imported in a node test (WXT's globals
@@ -84,7 +84,7 @@ describe('the background lifecycle detection', () => {
   })
 })
 
-describe('the background wallet handler guards (DEV-765)', () => {
+describe('the background wallet handler guards', () => {
   /** The handler registration source between two message keys */
   function handlerBetween(from: string, to: string): string {
     return between(BACKGROUND_INDEX, `'${from}'`, `'${to}'`)
@@ -241,7 +241,7 @@ describe('the content script vote gate', () => {
   })
 })
 
-describe('the panel surface gate (DEV-764)', () => {
+describe('the panel surface gate', () => {
   it('reads the shared pending condition and watches the marker in the gate hook', () => {
     expect(PANEL_GATE_HOOK).toContain('migrationStore.needsMigration()')
     expect(PANEL_GATE_HOOK).toContain(

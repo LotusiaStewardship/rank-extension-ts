@@ -1,5 +1,5 @@
 /**
- * The own-vote ledger (DEV-629)
+ * The own-vote ledger
  *
  * The user's own votes, and nothing else: one entry per post, recorded only
  * after the cast returns a txid. Vote-to-Reveal gates the whole extension,
@@ -7,7 +7,7 @@
  * ledger to list the votes, and the host avatar badge reads it to derive a
  * profile's reveal.
  *
- * One entry per post (DEV-660): a first cast on a post appends its entry; a
+ * One entry per post: a first cast on a post appends its entry; a
  * re-cast on the same post (a direction flip, a different amount) replaces
  * that entry in place with the latest values, so the panel lists one row per
  * post. A txid already in the ledger is still a no-op: the blockchain is the

@@ -1,5 +1,5 @@
 /**
- * Unit: voteLedgerStore, the own-vote ledger (DEV-629, DEV-660)
+ * Unit: voteLedgerStore, the own-vote ledger
  *
  * The ledger records the user's own votes only, one entry per post: a first
  * cast appends, a re-cast on the same post replaces the entry in place with

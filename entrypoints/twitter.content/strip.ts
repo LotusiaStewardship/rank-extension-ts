@@ -5,7 +5,7 @@
  */
 
 /**
- * The rank strip's state model (DEV-633), pure and unit testable.
+ * The rank strip's state model, pure and unit testable.
  *
  * `stripStateFromInputs` is the one mapping from everything the content
  * script knows about a post (the surface mode, wallet readiness, spendable
@@ -485,4 +485,35 @@ export function voteDirectionForStrip(
     voteDirectionFromLedger(ledgerEntries, postId) ??
     voteDirectionFromMeta(postMeta)
   )
+}
+
+/** The RANK API error body: an answered request that failed */
+export type RankApiErrorBody = { error: string }
+
+/**
+ * Read a RANK API response and keep failures distinct from a genuine
+ * neutral ranking. A non-2xx status, an error body, or a non-JSON body
+ * throws so the caller keeps its prior cached value instead of caching a
+ * fabricated neutral fallback.
+ * @param response The fetch response to read
+ * @returns The parsed success body
+ */
+export async function readRankApiResponse<T extends object>(response: {
+  ok: boolean
+  status: number
+  json: () => Promise<unknown>
+}): Promise<T> {
+  if (!response.ok) {
+    throw new Error(`RANK API request failed with status ${response.status}`)
+  }
+  const body = (await response.json()) as T | RankApiErrorBody
+  if (
+    typeof body === 'object' &&
+    body !== null &&
+    'error' in body &&
+    typeof (body as RankApiErrorBody).error === 'string'
+  ) {
+    throw new Error((body as RankApiErrorBody).error)
+  }
+  return body as T
 }

@@ -1,5 +1,5 @@
 /**
- * Unit: the panel's form validation (DEV-631).
+ * Unit: the panel's form validation.
  *
  * The Curation page's vote amount, rank threshold, and ratio rules, and
  * the Settings page's restore rule. The restore rule is the gate behind

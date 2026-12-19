@@ -1,6 +1,5 @@
 /**
- * The extension side of the dashboard-extension protocol (ADR-0011,
- * DEV-533), implemented against the contract in
+ * The extension side of the dashboard-extension protocol (ADR-0011), implemented against the contract in
  * rank-dashboard/docs/specs/extension-protocol.md (adopted by ADR-0002).
  *
  * Pure logic only: the versioned envelope, channel pinning, two-way

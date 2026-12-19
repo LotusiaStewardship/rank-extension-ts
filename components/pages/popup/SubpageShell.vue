@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The subpages' shared chrome (DEV-643, mockup frames 32-39): the quiet
+ * The subpages' shared chrome (mockup frames 32-39): the quiet
  * "Back to the glance" link, then the page title. Both subpages keep the
  * glance's header above this shell; the screen owns the rest of the
  * height, and no footer is repeated.

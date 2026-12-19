@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 /**
- * The onboarding ready step (DEV-634, mockup frame 12): the summary card
+ * The onboarding ready step (mockup frame 12): the summary card
  * with the address, the vote amount, and the registration outcome. The
  * two ways out, Done and Open workspace, live in the shell's pinned
- * footer (DEV-652): Done returns to the glance, Open workspace opens the
+ * footer: Done returns to the glance, Open workspace opens the
  * side panel where the browser has one.
  */
 /** Modules */

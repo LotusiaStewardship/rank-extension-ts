@@ -45,7 +45,7 @@ import { firstWalletReceiveIndex } from '@/utils/marker'
 // Explicit imports of the utils-layer names this module uses. WXT also
 // auto-imports them (the identifiers were previously unimported); naming
 // them here keeps the module importable outside WXT's generated import
-// map, which plain-node vitest has no access to (DEV-556).
+// map, which plain-node vitest has no access to.
 import {
   RANK_OUTPUT_MIN_VALUE,
   WALLET_BIP44_COINTYPE,
@@ -59,7 +59,7 @@ import {
   serialize,
   toXPI,
 } from '@/utils/functions'
-// v2 manager subsystems (DEV-557): the ADR 004 signing funnel, the
+// v2 manager subsystems: the ADR 004 signing funnel, the
 // serialized event queue, the UTXO-cache helpers, and the websocket
 // keep-alive supervisor.
 import { signWithAdr004Gates } from '@/entrypoints/background/modules/wallet-signing'
@@ -124,9 +124,9 @@ type Wallet = {
   balance: WalletBalance
   tipHeight: number
   tipHash: string
-  /** Timestamp of the tip block (DEV-669 chain state) */
+  /** Timestamp of the tip block */
   tipTimestamp: number
-  /** Chronik-served median-time-past of the tip block (DEV-669) */
+  /** Chronik-served median-time-past of the tip block */
   medianTimestamp: number
 }
 /**
@@ -249,7 +249,7 @@ class WalletBuilder {
  * and managing UTXOs. It maintains a websocket connection to Chronik for real-time
  * updates and provides access to wallet data like seed phrase, signing keys, and balance.
  *
- * v2 rebuild (DEV-557): the manager composes four subsystems, each unit
+ * v2 rebuild: the manager composes four subsystems, each unit
  * tested on its own:
  * - wallet-signing: every send, vote, and consolidation signs through one
  *   ADR 004 funnel (chain anchor and fork id gates per send, SIGHASH_ALL
@@ -345,7 +345,7 @@ class WalletManager {
     // this trigger can never fire. It estimates a tx spending the whole
     // balance, but buildSendTxShape pops inputs until that estimate is
     // BELOW WALLET_MAX_TX_SIZE, and this getter only fires on >=, so the
-    // answer is always false. DEV-559 decision (W4, popup rebuild): the
+    // answer is always false. The
     // real policy stays undecided on purpose. Consolidation is a
     // user-invoked action (the Settings page's "Consolidate wallet"
     // affordance drives `popup:defragWallet`); no automatic trigger is
@@ -366,7 +366,7 @@ class WalletManager {
    * Blockchain state (the tip block: height, hash, timestamp, and
    * chronik's node-served median-time-past), updated by
    * `handleWsBlockConnected` and the chain-state resyncs. This getter is
-   * the RAM copy the chain-anchor gate reads (DEV-669): the manager
+   * the RAM copy the chain-anchor gate reads: the manager
    * hands it to the gate as a getter at init.
    */
   get chainState(): ChainState {
@@ -431,7 +431,7 @@ class WalletManager {
    * 2. Reconstructing wallet object from saved state
    * 3. Wiring the chain-anchor gate to this manager's chain-state getter
    * 4. Initializing Chronik API client, script endpoint and WebSocket
-   * 5. Resyncing the chain state against the REST tip (DEV-669)
+   * 5. Resyncing the chain state against the REST tip
    * 6. Resetting UTXO cache and saving updated wallet state
    * 7. Setting up WebSocket subscription for wallet script
    * 8. Starting the websocket keep-alive supervisor (wallet-lifecycle)
@@ -476,7 +476,7 @@ class WalletManager {
     // The chain-anchor gate (utils/chain-anchor) reads THIS manager's
     // chain-state getter — the RAM copy kept fresh by the resyncs below
     // and by BlockConnected — so a send resolves the gate with no
-    // network round-trip (DEV-669).
+    // network round-trip.
     setChainAnchorTipStateSource(() => this.chainState)
     // initialize Chronik API, scriptEndpoint, and WebSocket
     this.chronik = new ChronikClient(WALLET_CHRONIK_URL)
@@ -500,7 +500,7 @@ class WalletManager {
     // resync the chain state against the REST tip: the persisted copy is
     // as fresh as the last persist (the service worker's RAM dies with
     // it), so every init refreshes tip height, hash, timestamp, and the
-    // node-served median-time-past before the wallet serves (DEV-669).
+    // node-served median-time-past before the wallet serves.
     await this.updateChainState()
     // reconcile wallet state by removing spent UTXOs and adding new UTXOs
     await this.resetUtxoCache()
@@ -510,11 +510,16 @@ class WalletManager {
     await this.ws.waitForOpen()
     this.wsSubscribeP2PKH(this.scriptPayload)
     // Start the keep-alive supervisor: reopen a dying socket and hand
-    // every tick to the wallet as a queued reconciliation. The queue
-    // serializes the work, so a tick is never dropped mid-drain.
+    // every tick to the wallet as a queued reconciliation. A reopen
+    // bypasses the client's own retry path, so it resyncs the chain state
+    // before the reconciliation. The queue serializes the work, so a tick
+    // is never dropped mid-drain.
     this.wsPing = startWsPingSupervisor({
       ws: this.ws,
-      onTick: () => {
+      onTick: reopened => {
+        if (reopened) {
+          this.queue.pending.push([this.updateChainState, undefined])
+        }
         this.queue.pending.push([this.reconcileWalletState, undefined])
         return this.processEventQueue()
       },
@@ -545,8 +550,7 @@ class WalletManager {
    * Resync the wallet's chain state against the REST tip: one
    * blockchainInfo fetch for the tip hash and height, then one tip-block
    * fetch for its timestamp and chronik's node-served median-time-past.
-   * Run at init, on websocket reconnect, and on a block disconnect
-   * (DEV-669).
+   * Run at init, on websocket reconnect, and on a block disconnect.
    */
   private updateChainState = async () => {
     const blockchainInfo = await this.chronik.blockchainInfo()
@@ -615,7 +619,7 @@ class WalletManager {
   /**
    * Handles when a block is disconnected from the chain (a reorg): the
    * ws payload carries only the removed hash, so the chain state
-   * resyncs against the REST tip (DEV-669).
+   * resyncs against the REST tip.
    */
   private handleWsBlockDisconnected: EventProcessor = async () => {
     await this.updateChainState()
@@ -626,6 +630,40 @@ class WalletManager {
    */
   private processEventQueue = async (): Promise<void> =>
     drainEventQueue(this.queue)
+  /**
+   * Queue one wallet operation and await its answer. Popup sends, votes,
+   * and consolidations enter the same serialized queue as websocket
+   * events and periodic reconciliation, so they cannot interleave with a
+   * draining handler; the caller receives the handler's return value, or
+   * the error it threw.
+   * @param processor The queued wallet handler to run
+   * @param data The handler's input payload
+   * @returns The handler's return value
+   */
+  enqueueOperation = async <T>(
+    processor: EventProcessor,
+    data: EventData,
+  ): Promise<T> => {
+    let resolve!: (value: T) => void
+    let reject!: (reason?: unknown) => void
+    const settlement = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    this.queue.pending.push([
+      async queuedData => {
+        try {
+          resolve((await processor(queuedData)) as T)
+        } catch (e) {
+          reject(e)
+        }
+      },
+      data,
+    ])
+    // Start (or join) the drain; a busy queue picks the event up itself
+    void this.processEventQueue()
+    return settlement
+  }
   /**
    * Handles submitting a RANK vote transaction from the popup UI
    * @param data The RANK transaction parameters containing platform, profileId, sentiment, and optional postId/comment
@@ -771,7 +809,7 @@ class WalletManager {
     // The ws payload carries the block hash only, so this REST fetch
     // serves the whole tip block state: height and timestamp from
     // blockInfo, chronik's node-computed median-time-past from
-    // blockDetails (DEV-669).
+    // blockDetails.
     const block = await this.chronik.block(blockHash)
     console.log(
       `BlockConnected: updating tip height to ${block.blockInfo.height} with tipHash ${blockHash}`,
@@ -813,7 +851,7 @@ class WalletManager {
    * missing, and persists the cache. Balances are derived from the cache
    * (the `balance` getter), so the persisted balance is exactly what the
    * cache implies; v1's separate running total/spendable bookkeeping is
-   * gone (DEV-557).
+   * gone.
    */
   private reconcileWalletState = async (): Promise<void> => {
     // Validate UTXO set against Chronik API, remove spent UTXOs from cache
@@ -1017,7 +1055,29 @@ class WalletManager {
     const tx = new Transaction()
     // track the inputs used in the tx
     const spentInputs: OutPoint[] = []
-    // gather utxos until we have more than outValue
+    const paidValue = Number(voteAmountSats)
+    // Fee params and the RANK outputs stand before the gather loop so the
+    // per-input size estimate includes every output and the change output
+    tx.feePerByte(2)
+    tx.change(this.wallet.address)
+    // Add the paid RANK output to the tx
+    const paidRankOutput = ranks.shift()!
+    tx.addOutput(
+      this.craftRankOutput({
+        satoshis: paidValue,
+        ...paidRankOutput,
+      }),
+    )
+    // Add neutral RANK outputs to the tx
+    for (const rank of ranks) {
+      tx.addOutput(
+        this.craftRankOutput({
+          satoshis: 0,
+          ...rank,
+        }),
+      )
+    }
+    // gather utxos until the inputs cover the paid vote plus the estimated fee
     for (const { txid, outIdx } of this.outpoints) {
       // skip non-spendable UTXOs
       if (!this.isUtxoSpendable({ txid, outIdx })) {
@@ -1036,37 +1096,16 @@ class WalletManager {
         }),
       )
       spentInputs.push({ txid, outIdx })
-      // don't use anymore inputs if we have enough value already
-      if (tx.inputAmount > RANK_OUTPUT_MIN_VALUE) {
+      // Refresh the change output for the new size, then stop once the
+      // inputs cover the vote amount plus the estimated fee
+      tx.feePerByte(2)
+      if (tx.inputAmount > paidValue + tx.estimatedSize * 2) {
         break
       }
     }
 
-    // set some default tx params
-    // These MUST be set after inputs for proper fee calculation
-    tx.feePerByte(2)
-    tx.change(this.wallet.address)
-
-    // Add the paid RANK output to the tx
-    const paidRankOutput = ranks.shift()!
-    tx.addOutput(
-      this.craftRankOutput({
-        satoshis: Number(voteAmountSats),
-        ...paidRankOutput,
-      }),
-    )
-    // Add neutral RANK outputs to the tx
-    for (const rank of ranks) {
-      tx.addOutput(
-        this.craftRankOutput({
-          satoshis: 0,
-          ...rank,
-        }),
-      )
-    }
-
     // Finalize tx
-    // ADR 004 rule 1, gated to the activation (DEV-630): the split
+    // ADR 004 rule 1, gated to the activation: the split
     // marker rides a rank vote only while the chain-anchor and
     // split-marker rule is active. The pre-activation node rejects the
     // marker's -2 output outright (bad-txns-vout-negative), so an early
@@ -1158,7 +1197,7 @@ class WalletManager {
         script: WalletBuilder.scriptFromAddress(outAddress),
       }),
     )
-    // ADR 004 rule 1, gated to the activation (DEV-630): the marker is
+    // ADR 004 rule 1, gated to the activation: the marker is
     // the last output only while the chain-anchor and split-marker rule
     // is active; the pre-activation node rejects the -2 output
     // (bad-txns-vout-negative). The actual fee is computed by the SDK at
@@ -1177,7 +1216,7 @@ class WalletManager {
    * funnel (wallet-signing), which resolves the chain-anchor and fork-id
    * gates against the node's median time past (utils/chain-anchor) and
    * signs SIGHASH_ALL only. The split marker rides the shape only while
-   * the chain-anchor and split-marker rule is active (DEV-630); this
+   * the chain-anchor and split-marker rule is active; this
    * async path resolves that gate and hands the answer to the sync
    * builder.
    * @param outAddress The address to send the transaction to
@@ -1214,7 +1253,7 @@ class WalletManager {
     if (utxo.isCoinbase) {
       // A mempool coinbase (height -1) is never mature. v1's arithmetic
       // (`tip - (-1) >= 100`) treated it as spendable from tip 99 up;
-      // the rebuild closes that hole (wallet-utxo, DEV-557).
+      // the rebuild closes that hole (wallet-utxo).
       return isCoinbaseMature(this.chainState.tipHeight, utxo.height)
     }
     return true
@@ -1247,7 +1286,7 @@ class WalletManager {
       return { txids: [], spentInputs: [] }
     }
 
-    // One marker-gate resolution for the whole run (DEV-630): every
+    // One marker-gate resolution for the whole run: every
     // chunk of one consolidation shares a shape, pre-activation chunks
     // carry no marker (the node rejects the -2 output with
     // bad-txns-vout-negative), and the fee estimate below stays on the
@@ -1293,7 +1332,7 @@ class WalletManager {
       // Add a dummy output to estimate size
       tx.to(outAddress, Number(totalValue))
       // A dummy split marker rides the estimate on both sides of the
-      // activation boundary (ADR 004 rule 1, DEV-630): pre-activation
+      // activation boundary (ADR 004 rule 1): pre-activation
       // the real chunk below carries none, so the 34 marker bytes become
       // fee headroom — a safe over-estimate, never an under-cover.
       tx.addSplitMarker()
@@ -1307,7 +1346,7 @@ class WalletManager {
         continue
       }
       tx.to(outAddress, Number(outputValue))
-      // ADR 004 rule 1, gated to the activation (DEV-630): the split
+      // ADR 004 rule 1, gated to the activation: the split
       // marker is the last output only while the chain-anchor and
       // split-marker rule is active; its value (-2) is excluded from
       // the SDK's value sums.

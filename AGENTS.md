@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Last verified: 2026-12-12
+Last verified: 2026-12-18
 
 > A line belongs here only if the agent cannot discover it from the code,
 > getting it wrong is expensive, and it changes an action the agent takes.
@@ -18,7 +18,7 @@ Last verified: 2026-12-12
   `just typecheck`, `just build`, `just build-firefox`) wrap the npm
   scripts; `mise.toml` mirrors `.nvmrc` (node 24). Neither adds
   behavior; the npm contract is the only source of truth.
-- Not a gate: `npm run compile` (DEV-396 debt). Its output is never
+- Not a gate: `npm run compile` (legacy debt). Its output is never
   evidence of green.
 
 ## Non-obvious facts
@@ -26,14 +26,15 @@ Last verified: 2026-12-12
 - **WXT auto-imports scan `utils/`.** Exports of `utils/*` are injected
   into entrypoint code without an import statement, and the generated
   import map is only visible to WXT builds. The background modules import
-  their utils names explicitly (DEV-618 direction), and vitest stands in
+  their utils names explicitly, and vitest stands in
   for the auto-imported `storage`/`browser` globals in
   `__tests__/setup/wxt-globals.ts`. Never nest an enum inside `utils/`;
   it breaks the dev import map at server start.
-- **The typecheck baseline only shrinks.** `typecheck-baseline.json`
-  allowlists 12 errors in the content script, each with a reason; a fix
-  must shrink the entry, and a new entry needs a written reason.
-  `npm run compile` predates this gate and is not evidence.
+- **The typecheck baseline only shrinks.** `typecheck-baseline.json` is
+  empty (`{"allowlist": []}`) and the gate reports 0 allowlisted errors.
+  The list may only shrink: a fix must remove entries, and a new entry
+  needs a written reason and a removal path. `npm run compile` predates
+  this gate and is not evidence.
 - **`tsconfig.json` replaces, not extends, the generated paths.** The
   root `paths` table must restate every alias `.wxt/tsconfig.json`
   generates; the typecheck gate verifies the table and fails loudly
@@ -49,7 +50,7 @@ Last verified: 2026-12-12
   Tests construct a fresh manager per scenario.
 - **Keys stay in Wallet.** Seed phrase, xprv, and WIF never reach the
   content script, a page, a service, or a log line (ADR-0003 for v2.0
-  storage parity; hardening is DEV-561).
+  storage parity; hardening is tracked separately).
 - **`@lotusia/theme` and `@lotusia/ui` are restricted npm packages at an
   exact pin** (0.13.0). `.npmrc` maps the scope with no secret; CI binds
   `secrets.NPM_TOKEN`. Never commit a token, never ask for one. The
@@ -60,6 +61,11 @@ Last verified: 2026-12-12
   initializes a wallet. Verification is `npm run verify`, not a browser.
 - **Public-safe card writes.** The project carries a public roadmap
   label: Linear writes stay free of secrets and internal hostnames.
+- **Public code carries no internal identifiers.** Comments, file
+  headers, test names, flags, and string literals never carry the Linear
+  DEV card numbers, role names, or change journals; provenance lives in
+  commit messages and the card. ADR references are allowed because
+  `docs/adr/` is published in this repository.
 - **Rendered copy has no emojis and no em dashes**, in any artifact.
 
 ## Boundaries

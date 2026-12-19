@@ -1,5 +1,5 @@
 /**
- * Unit: the onboarding flow's pure decisions (DEV-634).
+ * Unit: the onboarding flow's pure decisions.
  *
  * entrypoints/popup/onboarding/state.ts carries the first run's
  * rendered decisions: the six-segment strip and its caption, the start
@@ -221,7 +221,7 @@ describe('evaluateImportPhrase', () => {
   })
 })
 
-describe('the import word fields (DEV-647)', () => {
+describe('the import word fields', () => {
   it('asks for twelve fields', () => {
     expect(IMPORT_WORD_SLOTS).toBe(12)
   })

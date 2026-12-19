@@ -1,5 +1,5 @@
 /**
- * The migration gate screen's pure state and copy helpers (DEV-670).
+ * The migration gate screen's pure state and copy helpers.
  *
  * The component renders the four approved states (detected, migrating,
  * done, failed); the row builder and the done handoff delay live here so

@@ -44,7 +44,7 @@ export default defineConfig({
         //transformMixedEsModules: true,
       },
       // The shadow stylesheet references the bundled fonts through relative
-      // paths precisely so Vite processes them (DEV-649): its CSS is injected
+      // paths precisely so Vite processes them: its CSS is injected
       // as text on the x.com document, where a root-absolute /fonts/ URL would
       // resolve against x.com instead of the extension. Inlining the woff2
       // files as data URIs in the built CSS chunk needs no extension id and no

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Render: the v1 migration gate screen (DEV-670, frames 40-44).
+ * Render: the v1 migration gate screen (frames 40-44).
  *
  * The detected state proves the header with the empty balance badge, the
  * serif title, the quiet lede, the four inventory rows in the summary

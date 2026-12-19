@@ -5,9 +5,9 @@
  * mechanisms — chain anchor, fork id, split marker — not the spec.)
  *
  * The split marker is appended to a send only while the chain-anchor
- * rule is active (DEV-630): the pre-activation node rejects the
+ * rule is active: the pre-activation node rejects the
  * marker's negative-value output outright (bad-txns-vout-negative),
- * overturning the DEV-450/456 both-sides finding, so the wallet gates
+ * overturning the earlier both-sides finding, so the wallet gates
  * the marker on the same instant this module resolves for the anchor.
  *
  * The signatures are different: an anchored signature (and a fork-id-pinned
@@ -196,7 +196,7 @@ async function gateActive(
  * Whether the chain-anchor rules are active for the network: the node's
  * median time past has reached the split-marker activation instant. Send
  * paths commit the chain anchor and append the split marker only while
- * this is true (the marker gate, DEV-630).
+ * this is true (the marker gate).
  */
 export async function chainAnchorRuleActive(
   network: ChainAnchorNetwork = 'mainnet',

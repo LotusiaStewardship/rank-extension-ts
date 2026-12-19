@@ -1,5 +1,5 @@
 /**
- * Pure validation state for the Give form (DEV-559).
+ * Pure validation state for the Give form.
  *
  * The rebuilt Give page renders from these results; the module keeps no
  * state of its own so the rules stay unit testable outside the browser.

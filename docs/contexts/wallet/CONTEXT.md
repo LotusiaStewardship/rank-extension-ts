@@ -37,8 +37,8 @@ sees key material or signs anything.
   timestamp, and chronik's node-served median-time-past), persisted
   under `local:wallet:*` and held as a RAM copy in the wallet manager.
   The copy refreshes on every BlockConnected (one REST fetch per event),
-  at init, and on websocket reconnect or block disconnect (a REST resync
-  against the tip). The chain-anchor gate reads the RAM copy, so a send
+  at init, and on websocket reconnect, supervisor-forced reopen, or block
+  disconnect (a REST resync against the tip). The chain-anchor gate reads the RAM copy, so a send
   resolves the gate with no network round-trip; a stale stored value can
   only report INACTIVE, and the wall-clock fallback with the 2-hour
   margin applies only while no block state exists at all. Pinned in

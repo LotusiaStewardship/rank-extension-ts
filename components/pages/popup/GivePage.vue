@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The Give subpage (DEV-643, mockup frames 34-39). The form card keeps
+ * The Give subpage (mockup frames 34-39). The form card keeps
  * the action honest: valid fields carry a mark and the "check out"
  * sentence, an invalid one carries its reason under the field, and the
  * disabled Give says in text what is missing. The irreversible fact sits
@@ -12,7 +12,7 @@
  * instead of the form (frame 39). The send rides the same
  * `popup:sendLotus` message path the workspace Give uses, and the
  * friendly line comes from `friendlyNodeReason` with the raw reason kept
- * under Details (DEV-646).
+ * under Details.
  */
 /** Vue components */
 import { LCard, LInlineNotice, LLink } from '@lotusia/ui'
@@ -113,7 +113,7 @@ const fieldsCheckOut = computed(
 )
 /** A rejected send keeps the form and draws the notice under the card */
 const rejected = computed(() => giveError.value !== '' && !processing.value)
-/** The friendly line for the raw reason (DEV-646); the raw text stays too */
+/** The friendly line for the raw reason; the raw text stays too */
 const friendlyGiveError = computed(() => friendlyNodeReason(giveError.value))
 /**
  * Functions

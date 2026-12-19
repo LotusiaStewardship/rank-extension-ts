@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The glance (DEV-632, DEV-766): the popup's one scroll. The wallet card,
+ * The glance: the popup's one scroll. The wallet card,
  * the user's own activity totals, the registration status, and the
  * notices the states add: the backup reminder (the wallet's backup flag
  * is unset) and the offline notice (warning tone) when the backend stats
@@ -120,7 +120,7 @@ async function loadStats(): Promise<void> {
     return
   }
   try {
-    stats.value = await fetchGlanceStats({
+    const summaries = await fetchGlanceStats({
       url: statsSummaryUrl(DEFAULT_RANK_API, instanceId.value, props.scriptPayload),
       authorizationHeader: authorizationHeader.value,
       instanceId: instanceId.value,
@@ -139,6 +139,9 @@ async function loadStats(): Promise<void> {
         authorizationHeader.value = header
       },
     })
+    // The endpoint always answers an array; an empty window has no summary,
+    // which renders the ready "Not yet" line
+    stats.value = summaries[0] ?? null
     statsStatus.value = 'ready'
   } catch (e) {
     statsStatus.value = classifyStatsFailure(e)
@@ -202,7 +205,7 @@ onMounted(async () => {
       tone="warning"
       claim="Back up your recovery phrase before you receive Lotus."
     />
-    <!-- The offline notice carries the warning tone (DEV-632 ruling) -->
+    <!-- The offline notice carries the warning tone -->
     <LInlineNotice
       v-if="statsStatus === 'offline'"
       label="Connection"

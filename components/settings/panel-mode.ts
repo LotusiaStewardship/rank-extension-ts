@@ -1,5 +1,5 @@
 /**
- * The side panel's appearance mode store (DEV-631).
+ * The side panel's appearance mode store.
  *
  * The panel pins its color mode with the root-class contract the theme and
  * `LModeToggle` share: a `dark` or `light` class on `document.documentElement`,

@@ -1,5 +1,5 @@
 /**
- * The bundled editorial faces (DEV-649)
+ * The bundled editorial faces
  *
  * The audit verified zero `@font-face` in every built stylesheet and no font
  * assets, so the mockup's editorial faces (Newsreader headers, IBM Plex Mono

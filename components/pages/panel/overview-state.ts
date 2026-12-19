@@ -1,5 +1,5 @@
 /**
- * The Overview page's seven-state composition (DEV-631).
+ * The Overview page's seven-state composition.
  *
  * The Overview is one data-bearing surface, so it carries the seven-state
  * contract (`SURFACE_STATES` in `@lotusia/ui`): loading, empty, error,

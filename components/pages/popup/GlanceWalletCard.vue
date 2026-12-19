@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The glance wallet card (DEV-632, DEV-652). The balance is the only
+ * The glance wallet card. The balance is the only
  * figure at display size and it is set in the mono face at the mockup's
  * figure treatment (weight 500, 1.05 leading, -0.03em tracking); the
  * address row carries a copy affordance that always copies the full

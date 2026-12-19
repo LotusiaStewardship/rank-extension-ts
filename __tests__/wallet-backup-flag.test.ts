@@ -1,5 +1,5 @@
 /**
- * Unit: the wallet backup confirmation flag (DEV-632).
+ * Unit: the wallet backup confirmation flag.
  *
  * `local:wallet:backupConfirmed` is a new storage item outside the wallet
  * state object: the popup reads it for the backup reminder and the
@@ -72,7 +72,7 @@ describe('backupConfirmedStorageItem', () => {
   })
 })
 
-describe('setBackupConfirmed (DEV-634)', () => {
+describe('setBackupConfirmed', () => {
   it('writes the confirmation the onboarding flow sets', async () => {
     await walletStore.setBackupConfirmed(true)
     expect(await walletStore.getBackupConfirmed()).toBe(true)

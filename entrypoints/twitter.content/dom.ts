@@ -5,7 +5,7 @@
  */
 
 /**
- * The vanilla DOM tables for the X curation surface (DEV-558).
+ * The vanilla DOM tables for the X curation surface.
  *
  * `Selector` holds complete selector strings, ready for `querySelector` and
  * `querySelectorAll`; there is no jQuery anywhere downstream of this file, so
@@ -19,8 +19,8 @@
  * - `Selector.Twitter.Container` / `Selector.Twitter.Article` describe the
  *   logged-in application (the React app behind `div#react-root`, `data-testid`
  *   attributes everywhere).
- * - `Selector.Twitter.Guest` describes the server-rendered logged-out pages
- *   (DEV-402): real `article` elements with no `data-testid` at all, a status
+ * - `Selector.Twitter.Guest` describes the server-rendered logged-out pages:
+ *   real `article` elements with no `data-testid` at all, a status
  *   link shaped `a[href="/handle/status/id"]`, a plain profile link, and a
  *   `div.x-avatar` wrapper. Guest selectors are isolated here on purpose, so
  *   re-pointing after live-DOM drift is a one-file edit.
@@ -76,7 +76,7 @@ export namespace Selector {
       /** The like button after a like has been cast on it */
       export const unlikeButton = 'button[data-testid="unlike"]'
     }
-    /** Selectors for the server-rendered logged-out (guest) DOM, DEV-402 */
+    /** Selectors for the server-rendered logged-out (guest) DOM */
     export namespace Guest {
       /** A guest post article */
       export const article = 'article'
@@ -122,7 +122,7 @@ export namespace Parser {
       }
       /**
        * Parse a `/handle/status/id` href into its two identities, or null when
-       * either is missing. This is the guest status-link shape (DEV-402).
+       * either is missing. This is the guest status-link shape.
        */
       export const statusRefFromHref = (
         href: string | null | undefined,

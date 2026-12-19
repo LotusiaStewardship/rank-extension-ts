@@ -1,5 +1,5 @@
 /**
- * The v1-to-v2 migration gate decisions (DEV-670), pure and unit testable.
+ * The v1-to-v2 migration gate decisions, pure and unit testable.
  *
  * v1 presence is a stored seed phrase with the completion marker absent;
  * a migrated wallet or a fresh install carries the marker. The popup, the

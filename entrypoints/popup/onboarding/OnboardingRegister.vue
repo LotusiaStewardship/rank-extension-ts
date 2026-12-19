@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 /**
- * The onboarding register step (DEV-634, mockup frame 10): the three
+ * The onboarding register step (mockup frame 10): the three
  * confirmed program benefits and the note that says voting works either
  * way. The Register and Not now actions are peers in the shell's pinned
- * footer (DEV-652); declining is a decision, not a dismissal. The copy
+ * footer; declining is a decision, not a dismissal. The copy
  * names no cadence: the repo copy confirms the news bulletin, the
  * engagement rewards, and the onboarding fund, nothing monthly.
  */

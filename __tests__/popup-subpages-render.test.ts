@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Render: the popup's Receive and Give subpages (DEV-643, mockup frames
+ * Render: the popup's Receive and Give subpages (mockup frames
  * 32-39). The chrome gate proves the shared shell draws the quiet back
  * link and the page title on both screens. The Receive gate proves the
  * copy row copies the full address, the QR block carries its accessible
@@ -34,7 +34,7 @@ const TXID = 'ab'.repeat(32)
 /** The raw reason the mocked network rejects with (frame 38's vector) */
 const RAW_REASON =
   'Broadcast failed: Transaction rejected by mempool: min relay fee not met'
-/** The friendly line the DEV-646 mapping returns for that reason */
+/** The friendly line the friendly-reason mapping returns for that reason */
 const FRIENDLY_REASON =
   'The fee is below the network minimum. Nothing was spent.'
 

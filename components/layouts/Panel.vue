@@ -37,7 +37,7 @@ export function parsePanelHash(hash: string): PanelHashRoute {
 </script>
 <script setup lang="ts">
 /**
- * The side panel shell (DEV-650): the mockup's 58/42 composition, drawn
+ * The side panel shell: the mockup's 58/42 composition, drawn
  * locally because the mockup names the published LAppShell a design-model
  * gap and composes its own grid (extension-index.html, frames 13-21). One
  * 58px topbar carries the wordmark lockup GlanceHeader already renders,
@@ -50,7 +50,7 @@ export function parsePanelHash(hash: string): PanelHashRoute {
  * The shell owns the whole-panel reads, the own-vote ledger, the wallet
  * state, registration, and the vote amount, and provides the ledger and
  * the wallet state to the pages; each page loads only what it alone
- * needs. The whole-panel notices (DEV-648), the unregistered notice and
+ * needs. The whole-panel notices, the unregistered notice and
  * the low-balance notice, stand in the band anchored between the topbar
  * and the nav, on the shell's own reads. The page region restates the
  * dense scope the published shell carried, so the pages' density reads
@@ -128,7 +128,7 @@ let registrationUnwatch: Unwatch | undefined
 /** The vote amount storage watcher, removed before the panel document unmounts */
 let voteAmountUnwatch: Unwatch | undefined
 /**
- * The v1 migration gate (DEV-764): the shell renders no nav, notices, or
+ * The v1 migration gate: the shell renders no nav, notices, or
  * pages and makes no wallet or ledger read until the shared pending
  * condition clears; the marker watcher unlocks the workspace in place.
  */
@@ -273,7 +273,7 @@ provide('panel-focus', focusRequest)
        heights and the page region scrolls beneath them, the way the mockup's
        grid scrolls only its main row. -->
   <div class="flex min-h-dvh flex-col bg-surface text-content">
-    <!-- The 58px topbar (DEV-650): the wordmark lockup GlanceHeader carries,
+    <!-- The 58px topbar: the wordmark lockup GlanceHeader carries,
          the net dot with its mono Mainnet label, and the stacked mono
          account block, right-aligned -->
     <header
@@ -315,7 +315,7 @@ provide('panel-focus', focusRequest)
         </span>
       </div>
     </header>
-    <!-- The migration gate (DEV-764): the panel renders no nav, notice
+    <!-- The migration gate: the panel renders no nav, notice
          band, or pages, and loads no wallet state, while a v1 migration
          marker is pending -->
     <main
@@ -326,7 +326,7 @@ provide('panel-focus', focusRequest)
       <PanelMigrationGate />
     </main>
     <template v-else-if="gate === 'ready'">
-      <!-- The notice band (DEV-648): the whole-panel notices, anchored above
+      <!-- The notice band: the whole-panel notices, anchored above
            the nav, below the topbar, the placement the mockup's frames draw -->
       <div
         v-if="showNoticeBand"

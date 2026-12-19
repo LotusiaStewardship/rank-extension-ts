@@ -1,5 +1,5 @@
 /**
- * The glance's pure display and state helpers (DEV-632, DEV-766).
+ * The glance's pure display and state helpers.
  *
  * The popup is a glance, not a workspace: the wallet card, the user's own
  * activity totals, the registration status, and the footer price, in one
@@ -13,7 +13,7 @@
  */
 import type { VoteLedgerEntry } from '@/entrypoints/background/stores/vote-ledger'
 
-/** The backend wallet summary the RANK API stats endpoint answers with */
+/** One entry of the wallet summary array the RANK API stats endpoint answers with */
 export type GlanceStats = {
   firstSeen: string
   lastSeen: string

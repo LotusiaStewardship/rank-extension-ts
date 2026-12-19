@@ -33,7 +33,7 @@ export default defineBackground({
      */
     registerDashboardProtocol()
     /**
-     * The v1-to-v2 migration detection (DEV-670): on install the fresh
+     * The v1-to-v2 migration detection: on install the fresh
      * state has no v1 wallet, an update may carry one, and every browser
      * start re-checks the stored seed phrase against the marker.
      */
@@ -160,7 +160,7 @@ export default defineBackground({
      * Consolidate the wallet's UTXO set. A success answers the txids,
      * whose empty array means nothing needed consolidating; a failure
      * answers the `DefragFailure` shape with the raw reason, so the
-     * panel can tell the two apart (DEV-658).
+     * panel can tell the two apart.
      */
     walletMessaging.onMessage('popup:defragWallet', async ({ sender }) => {
       try {
@@ -170,9 +170,10 @@ export default defineBackground({
             'The wallet migration must finish before consolidating the wallet.',
           )
         }
-        return (await walletManager.handlePopupDefragWallet(
+        return await walletManager.enqueueOperation<string[]>(
+          walletManager.handlePopupDefragWallet,
           undefined,
-        )) as string[]
+        )
       } catch (e) {
         console.error('error during "popup:consolidateWallet"', e)
         const failure: DefragFailure = {
@@ -193,7 +194,10 @@ export default defineBackground({
             'The wallet migration must finish before sending Lotus.',
           )
         }
-        const txid = (await walletManager.handlePopupSendLotus(data)) as string
+        const txid = await walletManager.enqueueOperation<string>(
+          walletManager.handlePopupSendLotus,
+          data,
+        )
         console.log(
           `successfully sent ${data.outValue} sats to ${data.outAddress}`,
           txid,
@@ -220,9 +224,10 @@ export default defineBackground({
           if (await migrationStore.needsMigration()) {
             throw new Error('The wallet migration must finish before voting.')
           }
-          const txid = (await walletManager.handlePopupSubmitRankVote(
+          const txid = await walletManager.enqueueOperation<string>(
+            walletManager.handlePopupSubmitRankVote,
             data,
-          )) as string
+          )
           console.log(
             `successfully cast ${sentiment} vote for ${platform}/${profileId}/${postId}`,
             txid,
@@ -358,7 +363,7 @@ export default defineBackground({
     ) {
       // send HTTP POST request with instance info to receive onboarding
       const result = await fetch(
-        'https://rank.lotusia.org/api/v1/instance/register',
+        'https://rank.lotusia.org/api/v1/instance',
         {
           method: 'post',
           headers: {

@@ -115,6 +115,11 @@ export async function authorizedFetch(
   if (response.status === HTTP.UNAUTHORIZED) {
     throw response.headers
   }
+  // Any other non-2xx answer is an error, never a success body: callers
+  // need to distinguish an API failure from a real response
+  if (!response.ok) {
+    throw new Error(`request failed with status ${response.status}`)
+  }
   return response.json()
 }
 

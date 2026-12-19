@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
- * The rank strip's rendered states (DEV-633, DEV-653).
+ * The rank strip's rendered states.
  *
  * The strip's state model is pinned in strip-states.test.ts; these render
  * tests pin the copy the component itself draws, the part the mapping
- * cannot carry. The guest state is the DEV-653 swap: the blind sentence is
+ * cannot carry. The guest state is the guest swap: the blind sentence is
  * the visible cue and the wallet sentence moves to the screen-reader line
  * (frame 28), while the rest state keeps its single visible sentence.
  *
@@ -55,7 +55,7 @@ afterEach(() => {
   }
 })
 
-describe('RankStrip renders the guest state strings (DEV-653)', () => {
+describe('RankStrip renders the guest state strings', () => {
   it('says the blind sentence visibly and keeps the wallet line for screen readers', async () => {
     const el = await mountStrip({ kind: 'guest' })
     const row3 = el.querySelector('.strip-row3')

@@ -1,6 +1,6 @@
 /**
  * The BlockDataSig challenge/response composition behind the Home page's
- * authenticated wallet stats (DEV-559).
+ * authenticated wallet stats.
  *
  * The RANK API answers an unauthenticated stats request with 401 plus a
  * `WWW-Authenticate: BlockDataSig` challenge. The popup parses the

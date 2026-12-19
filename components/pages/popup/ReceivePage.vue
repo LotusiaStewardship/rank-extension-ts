@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * The Receive subpage (DEV-643, mockup frames 32-33): one card doing
+ * The Receive subpage (mockup frames 32-33): one card doing
  * three jobs in reading order. The address row copies the full address,
  * the QR block is the extension's own composition inside the card frame
  * (the design model has no QR component; the same gap the panel's Wallet

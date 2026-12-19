@@ -1,6 +1,5 @@
 /**
- * The split-marker gate boundary on the wallet funnel (DEV-557, gate DEV-630,
- * stored MTP DEV-669)
+ * The split-marker gate boundary on the wallet funnel, including the stored MTP signal.
  *
  * The split marker rides the chain-anchor activation instant, resolved per
  * send from the wallet manager's stored chain state (utils/chain-anchor,

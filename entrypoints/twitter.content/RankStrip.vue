@@ -5,7 +5,7 @@
 -->
 <script lang="ts" setup>
 /**
- * The post rank strip island (DEV-633). Mounted once per post, below X's
+ * The post rank strip island. Mounted once per post, below X's
  * action row, inside its own shadow root. Composes the design model's
  * overlay-legal widgets: `LVoteControl` sm for the vote pill and
  * `LRankSignalBar` for the sentiment row, with `LInlineNotice` for the
@@ -102,7 +102,7 @@ const failureReason = computed(() =>
 )
 
 /**
- * The friendly line for the failure's node reason (DEV-646): the Details
+ * The friendly line for the failure's node reason: the Details
  * disclosure leads with it, and the verbatim reason follows.
  */
 const friendlyFailureReason = computed(() =>

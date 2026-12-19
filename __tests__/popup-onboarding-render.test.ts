@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * Render: the onboarding flow (DEV-634).
+ * Render: the onboarding flow.
  *
  * The walk mounts the flow twice and drives the two first-run paths end
  * to end. The create path proves the checkbox gate, the confirm words
  * gate, the wallet initialization from the shown phrase, the backup flag
  * write, the registration round, and the vote amount write. The import
- * path proves the twelve word fields (DEV-647): a wrong word marks its
+ * path proves the twelve word fields: a wrong word marks its
  * field and stays, a correct word hands focus to the next field, the
  * assembled phrase initializes the wallet, and import skips the confirm
  * step. The quiet paste path proves a v1 import is not lost: the count
@@ -546,7 +546,7 @@ describe('the onboarding import path', () => {
   })
 })
 
-describe('the pinned footer (DEV-652)', () => {
+describe('the pinned footer', () => {
   /** The signing WIF the mocked background answers with, built at run time */
   let signingWif: string
 

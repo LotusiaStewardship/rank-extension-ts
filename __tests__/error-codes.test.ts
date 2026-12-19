@@ -1,5 +1,5 @@
 /**
- * Friendly node reasons: the code-to-line mapping and the parser (DEV-646)
+ * Friendly node reasons: the code-to-line mapping and the parser
  *
  * `utils/error-codes` is the one module that reduces a node's cryptic
  * words to a friendly line: chronik's wrapped broadcast errors, lotusd's

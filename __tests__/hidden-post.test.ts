@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The hidden-post DOM mechanics on saved fixtures (DEV-662).
+ * The hidden-post DOM mechanics on saved fixtures.
  *
  * Auto-hide keeps the post target in the DOM and blanks its contents
  * instead of removing the element, so thread structure survives the hide:

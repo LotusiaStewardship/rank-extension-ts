@@ -1,9 +1,9 @@
 /**
- * The host avatar badge (DEV-635).
+ * The host avatar badge.
  *
  * The ring and dot around a profile's avatar are host-page chrome (the design
  * model has no avatar ring; design reference frame 31), and their one input is
- * the user's own-vote ledger (DEV-629): a profile stays a neutral ring until
+ * the user's own-vote ledger: a profile stays a neutral ring until
  * the wallet's own paid vote on a post by that profile lands in the ledger,
  * and that one vote reveals the profile everywhere its avatar renders. The
  * reveal is per profile, never per post, and it carries no sentiment before

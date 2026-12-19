@@ -1,5 +1,5 @@
 /**
- * Unit: the glance's pure display and state helpers (DEV-632, DEV-766).
+ * Unit: the glance's pure display and state helpers.
  *
  * entrypoints/popup/glance.ts carries the rendered decisions of the
  * popup glance: the shortened address form, the grouped XPI figures, the
@@ -82,6 +82,11 @@ describe('formatMemberSinceFigure', () => {
     expect(formatMemberSinceFigure('ready', instant)).toBe(
       formatMemberSince(instant),
     )
+  })
+
+  it('renders Not yet for a ready summary with no usable date', () => {
+    expect(formatMemberSinceFigure('ready', undefined)).toBe('Not yet')
+    expect(formatMemberSinceFigure('ready', '')).toBe('Not yet')
   })
 
   it('renders the quiet placeholder while backend stats are unavailable', () => {

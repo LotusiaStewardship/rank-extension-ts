@@ -1,5 +1,5 @@
 /**
- * The side panel's v1 migration gate (DEV-764): the shell and its
+ * The side panel's v1 migration gate: the shell and its
  * wallet-touching pages read the shared migrationStore condition before
  * mounting wallet reads or accepting an action. This module holds the
  * gate's copy and its pure state mapping so the surfaces and their tests

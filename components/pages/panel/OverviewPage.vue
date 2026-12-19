@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * The Overview page (DEV-631): the user's own wallet and votes in one
+ * The Overview page: the user's own wallet and votes in one
  * place. Own totals, the own-vote ledger with the revealed aggregate on
  * each row the user's vote created, registration, and wallet health, under
  * the seven-state contract: the ledger region swaps for `LStatePanel` in
  * loading, empty, offline, and error, stale keeps the cached aggregates
  * under a last-sync note, and the offline state carries the notice frame
  * 21 draws beside the standing figures. The unregistered and low-balance
- * notices stand in the shell's band above the nav (DEV-648); the page no
+ * notices stand in the shell's band above the nav; the page no
  * longer renders its own copies.
  *
  * No trending, no public ranks, no leaderboards: the ledger is the user's
@@ -76,7 +76,7 @@ const needsConsolidation = shallowRef(false)
 /** The consolidation affordance shared with the Wallet page */
 const { consolidating, resultMessage, consolidate } = useConsolidation()
 /**
- * The v1 migration gate (DEV-764): the page's wallet, aggregate, and
+ * The v1 migration gate: the page's wallet, aggregate, and
  * consolidation reads wait for the shared pending condition, and every
  * action re-checks it before operating.
  */
@@ -301,9 +301,9 @@ watch(
       claim="Showing the figures from your last sync."
     />
 
-    <!-- The joined hairline grid the mockup's stats draw (DEV-651): one
+    <!-- The joined hairline grid the mockup's stats draw: one
          bordered tile, 1px gaps on --border, raised cells. The upstream
-         LStat variant is DEV-655; until it ships this is a local
+         LStat variant is not published yet; until it ships this is a local
          composition. -->
     <div
       class="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border"

@@ -1,14 +1,15 @@
 /**
- * The consolidation affordance the Overview's wallet health block and the
- * Wallet page's consolidation card share (DEV-631).
+ * The consolidation affordance the Overview's wallet health block, the
+ * Wallet page's consolidation card, and the Settings page's Consolidate
+ * wallet section share.
  *
- * Consolidation stays user-invoked (the DEV-559 decision); the composable
- * wraps the one background conversation both pages make, so the button's
- * busy state and result line cannot drift between them.
+ * Consolidation stays user-invoked; the composable
+ * wraps the one background conversation every surface makes, so the
+ * button's busy state and result line cannot drift between them.
  *
- * A failed run is never the empty success line (DEV-658): the background
+ * A failed run is never the empty success line: the background
  * answers the `DefragFailure` shape for a real failure, and the composable
- * reduces its raw reason through `friendlyNodeReason` (DEV-646) while
+ * reduces its raw reason through `friendlyNodeReason` while
  * keeping the raw text for the pages' Details disclosure.
  */
 import { shallowRef } from 'vue'
@@ -23,7 +24,7 @@ export function useConsolidation() {
   const consolidateTxids = shallowRef<string[]>([])
   /** The one result line under the button; empty when there is nothing to say. */
   const resultMessage = shallowRef('')
-  /** The failed run's raw reason, empty unless the last run failed (DEV-658). */
+  /** The failed run's raw reason, empty unless the last run failed. */
   const consolidationError = shallowRef('')
 
   /**

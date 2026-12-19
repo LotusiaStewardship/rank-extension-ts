@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 /**
- * The onboarding confirm step (DEV-634, mockup frame 09): three word
+ * The onboarding confirm step (mockup frame 09): three word
  * positions typed back from the copy the user wrote down. There is no
  * Back here; showing the phrase again would undo the proof. The parent
  * owns the answers and the gate, and the shell's pinned footer owns the
- * Continue action (DEV-652); this step renders the fields and the
+ * Continue action; this step renders the fields and the
  * per-field verdicts.
  */
 import { computed } from 'vue'

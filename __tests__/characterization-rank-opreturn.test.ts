@@ -1,6 +1,5 @@
 /**
  * Characterization: RANK OP_RETURN outputs and the paid vote transaction
- * (DEV-556)
  *
  * Pins the v1 output shape the dashboard indexer and the explorer parse:
  * OP_RETURN, push4 "RANK", the sentiment opcode (positive OP_1, negative
@@ -186,7 +185,7 @@ describe('craftRankTx transaction shape', () => {
       String(RANK_OUTPUT_MIN_VALUE),
     )
     // Output order: paid rank, neutral rank, change to self. The fixture
-    // pins the gate inactive (DEV-630): the node rejects the marker's -2
+    // pins the gate inactive: the node rejects the marker's -2
     // output pre-activation (bad-txns-vout-negative), so no marker rides
     // the vote; the change value is what it is with the marker too (the
     // SDK computes it from the pre-marker estimate either way).
@@ -203,7 +202,7 @@ describe('craftRankTx transaction shape', () => {
     expect(spent.length).toBe(3)
   })
 
-  it('post-activation: the split marker rides last (DEV-630)', async () => {
+  it('post-activation: the split marker rides last', async () => {
     const { wm } = managerWithUtxos([
       { value: '40000000' },
       { value: '40000000' },
@@ -261,9 +260,65 @@ describe('craftRankTx transaction shape', () => {
     expect(tx.inputs.length).toBe(3)
   })
 
-  it('UTXOs below the threshold are all consumed (no change-selection logic)', async () => {
-    // Two UTXOs totaling 3M sit far below the 100M threshold, so the
-    // gather loop never breaks: every spendable UTXO enters the tx.
+  it('gathers enough inputs for a vote above the 100 XPI threshold', async () => {
+    // Two 120 XPI UTXOs and a 150 XPI vote: the first input crosses the old
+    // fixed 100 XPI threshold but cannot fund the paid output plus fee, so
+    // the loop must gather against the vote amount plus fee.
+    const { wm } = managerWithUtxos([
+      { value: '120000000' },
+      { value: '120000000' },
+    ])
+    const craftRankTx = helper<
+      (
+        ranks: Array<Record<string, unknown>>,
+        voteAmountSats: string,
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
+    >(wm, 'craftRankTx')
+    const [tx] = await craftRankTx(
+      [{ sentiment: 'positive', platform: 'twitter', profileId: 'alice' }],
+      '150000000',
+    )
+    expect(tx.inputs.length).toBe(2)
+    expect(tx.outputs[0]!.satoshis).toBe(150000000)
+    expect(tx.verify()).toBe(true)
+  })
+
+  it('gathers another input when the crossing lands within fee of the vote amount', async () => {
+    // One UTXO of 100 XPI plus one satoshi crosses the old fixed threshold
+    // with one satoshi left for the fee. The loop must keep gathering until
+    // the inputs cover the vote amount plus the estimated fee.
+    const { wm } = managerWithUtxos([
+      { value: '100000001' },
+      { value: '40000000' },
+    ])
+    const craftRankTx = helper<
+      (
+        ranks: Array<Record<string, unknown>>,
+        voteAmountSats: string,
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
+    >(wm, 'craftRankTx')
+    const [tx] = await craftRankTx(
+      [{ sentiment: 'positive', platform: 'twitter', profileId: 'alice' }],
+      String(RANK_OUTPUT_MIN_VALUE),
+    )
+    expect(tx.inputs.length).toBe(2)
+    expect(tx.outputs[0]!.satoshis).toBe(RANK_OUTPUT_MIN_VALUE)
+    expect(tx.verify()).toBe(true)
+  })
+
+  it('gathers only until the inputs cover the vote plus fee', async () => {
+    // A 1M vote is covered by the first 2M UTXO once the fee is included:
+    // the second UTXO stays out of the tx.
     const { wm } = managerWithUtxos([
       { value: '2000000' },
       { value: '1000000' },
@@ -283,7 +338,34 @@ describe('craftRankTx transaction shape', () => {
       [{ sentiment: 'positive', platform: 'twitter', profileId: 'alice' }],
       '1000000',
     )
+    expect(tx.inputs.length).toBe(1)
+    expect(tx.verify()).toBe(true)
+  })
+
+  it('gathers multiple inputs below the old threshold until the vote plus fee is covered', async () => {
+    // Two 0.6 XPI UTXOs sit far below the old 100 XPI threshold; a 1 XPI
+    // vote needs both of them to cover the paid value plus fee.
+    const { wm } = managerWithUtxos([
+      { value: '600000' },
+      { value: '600000' },
+    ])
+    const craftRankTx = helper<
+      (
+        ranks: Array<Record<string, unknown>>,
+        voteAmountSats: string,
+      ) => Promise<
+        [
+          import('xpi-ts/lib/bitcore').Transaction,
+          Array<{ txid: string; outIdx: number }>,
+        ]
+      >
+    >(wm, 'craftRankTx')
+    const [tx] = await craftRankTx(
+      [{ sentiment: 'positive', platform: 'twitter', profileId: 'alice' }],
+      '1000000',
+    )
     expect(tx.inputs.length).toBe(2)
+    expect(tx.verify()).toBe(true)
   })
 
   it('an immature coinbase UTXO is excluded from vote inputs', async () => {
@@ -318,7 +400,7 @@ describe('craftRankTx gate interaction', () => {
     // setChainAnchorGateOverride({active:false}) is applied by the fixture;
     // today's wall clock is before the activation margin anyway, but the
     // override pins the state so this suite cannot start failing at the
-    // activation boundary. DEV-630: an inactive gate also means no split
+    // activation boundary. An inactive gate also means no split
     // marker, so the change output closes the vote.
     const { wm } = managerWithUtxos([{ value: '200000000' }])
     const craftRankTx = helper<

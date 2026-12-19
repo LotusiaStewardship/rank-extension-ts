@@ -1,5 +1,5 @@
 /**
- * Chronik websocket keep-alive supervisor (DEV-557)
+ * Chronik websocket keep-alive supervisor
  *
  * The background service worker's websocket can sit in CLOSED or CLOSING
  * while the client's own auto-reconnect stalls, and a service worker that
@@ -38,14 +38,14 @@ export interface WsPingSupervisor {
  * @param params.ws The chronik websocket endpoint to supervise
  * @param params.intervalMs Poll interval; defaults to
  *   {@link WS_PING_INTERVAL_MS}
- * @param params.onTick Called after every successful check, dead sockets
- *   included once they have been reopened; the manager uses it to enqueue
- *   a UTXO reconciliation
+ * @param params.onTick Called after every successful check with whether
+ *   this tick reopened a dead socket; the manager uses it to enqueue a
+ *   chain-state resync after a reopen and a UTXO reconciliation every tick
  */
 export const startWsPingSupervisor = (params: {
   ws: WsEndpoint
   intervalMs?: number
-  onTick: () => void | Promise<void>
+  onTick: (reopened: boolean) => void | Promise<void>
 }): WsPingSupervisor => {
   const intervalMs = params.intervalMs ?? WS_PING_INTERVAL_MS
   const timer = setInterval(() => {
@@ -59,9 +59,10 @@ export const startWsPingSupervisor = (params: {
 /** One supervisor tick: reopen a dying socket, then tick the caller. */
 const superviseOnce = async (
   ws: WsEndpoint,
-  onTick: () => void | Promise<void>,
+  onTick: (reopened: boolean) => void | Promise<void>,
 ): Promise<void> => {
   try {
+    let reopened = false
     const connected = await ws.connected
     const target = connected?.target
     if (
@@ -73,11 +74,12 @@ const superviseOnce = async (
       // reopen. Reopening resubscribes every stored subscription.
       ws.close()
       await ws.waitForOpen()
+      reopened = true
       console.warn(
         `chronik websocket reconnected after state "${target.readyState}"`,
       )
     }
-    await onTick()
+    await onTick(reopened)
   } catch (e) {
     // A failed check (reopen refused, endpoint already ending) must never
     // escape into the interval; the next tick retries.

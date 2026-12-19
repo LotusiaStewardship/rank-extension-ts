@@ -1,12 +1,12 @@
 import type { AuthorizationData } from 'xpi-ts/lib/rank/api'
 // isSha256 was previously WXT-auto-imported from the utils layer; naming it
-// keeps this module importable outside WXT's generated import map (DEV-556).
+// keeps this module importable outside WXT's generated import map.
 import { Util, isSha256 } from '@/utils/functions'
 import type { BlockDataSig } from '@/entrypoints/background/stores/instance'
 import type { ChainState } from '@/entrypoints/background/stores/wallet'
 
 /** blockhash or blockheight */
-// DEV-559 decision (fix): the height digit run is matched in full and then
+// The height digit run is matched in full and then
 // validated as a safe integer below, so a wide height parses exactly or the
 // challenge is rejected. v1's `\d{1,10}` silently truncated an 11-digit
 // height to its first ten digits; that sharp edge was pinned in
@@ -53,7 +53,7 @@ class InstanceTools {
   /**
    * Parse the `Authorization:` header to extract the `AuthorizationData` object
    *
-   * DEV-559 decision (fix): the payload is the base64 form
+   * The payload is the base64 form
    * `toAuthorizationHeader` builds, so the parser decodes it before splitting
    * on the delimiter, and a header the builder produced round-trips through
    * the parser. v1 read the raw pre-base64 form, so a real built header could
@@ -128,7 +128,7 @@ class InstanceTools {
         if (!isSha256(blockhash)) {
           return null
         }
-        // DEV-559 decision (fix): reject any height outside the safe-integer
+        // Reject any height outside the safe-integer
         // range instead of accepting a mangled value. The digit run is matched
         // in full by `authenticateParam`, so an absurd challenge fails closed.
         if (!Number.isSafeInteger(Number(blockheight))) {

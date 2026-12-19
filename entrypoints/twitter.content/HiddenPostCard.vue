@@ -5,7 +5,7 @@
 -->
 <script lang="ts" setup>
 /**
- * The hidden-post card (DEV-662). Mounted once per auto-hidden post, inside
+ * The hidden-post card. Mounted once per auto-hidden post, inside
  * the hidden post target's own shadow root, as the only visible content in
  * the place of the blanked post. The card is quiet and neutral: the one
  * sentence names the reader's own setting ("Hidden by your settings"),
