@@ -1,0 +1,637 @@
+# pr-ready — PR readiness gate (self-contained; no third-party actions).
+#
+# WHAT THIS WORKFLOW AUTOMATES (all must pass for the `pr-ready` check to be green):
+#   1. The latest review carrying the lotus-reviewer marker is at the PR head SHA:
+#      the review's commit oid AND the marker's head= both equal headRefOid, and
+#      the review is not dismissed.
+#   2. Every non-`pr-ready` check in the PR's statusCheckRollup completes green
+#      (success/skipped/neutral) at that head; at least one such check must exist
+#      ("no checks configured" is not a pass). The job waits (bounded polling) for CI.
+#   3. Reviewer marker block=0; 0 unresolved review threads (should-fix findings are
+#      inline threads, resolved once fixed or owner-ruled; nit is informational).
+#   4. (manual) Scope audit — changed files within the card's allowed paths; no
+#      test/check/assertion deleted without a boundary note. The job lists every
+#      changed file (REST, paginated) and marks the row MANUAL for the lead.
+#   5. PR title carries an issue key (PR_READY_ISSUE_KEY_REGEX, default LOTU-###);
+#      (manual) PR body accurate at the head SHA.
+#   6. (manual unless PR_READY_EXPECTED_BASE is set) Base is the card's target
+#      branch. Automated: mergeable == MERGEABLE, mergeStateStatus != BEHIND.
+#   Preconditions: PR is open; PR is not a draft (a draft fails; ready_for_review
+#   re-triggers the workflow).
+#
+# WHAT REMAINS LEAD JUDGMENT: every row marked MANUAL in the Job Summary (scope
+# audit, PR body accuracy, base target unless PR_READY_EXPECTED_BASE is set), plus
+# confirming the matched issue key is the card's Multica issue key. A green
+# `pr-ready` check is necessary, not sufficient, before moving the issue to in_review.
+#
+# REVIEWER MARKER CONTRACT (emitted by lotus-reviewer in its single review body):
+#   <!-- lotus-reviewer head=<40-hex-sha> block=<n> should-fix=<n> nit=<n> -->
+#   - head is the full 40-hex PR headRefOid the review was submitted at; the review
+#     must actually be submitted at that commit (GitHub records the review commit).
+#   - block/should-fix/nit are non-negative integers; one marker per review body.
+#   - Selection: the latest submitted review (by submittedAt, then updatedAt) whose
+#     body contains the marker. A marker at a different SHA does not satisfy
+#     condition 1; a dismissed marker review does not satisfy it either.
+#   - Findings are inline review threads; resolve each thread once fixed or
+#     owner-ruled. Any unresolved thread fails the gate.
+#
+# TRIGGERS: only pull_request and pull_request_review. Both are eligible events for
+# required-check evaluation. check_run/check_suite never fire for GitHub Actions
+# check suites and are not eligible for required checks; workflow_run, check_run,
+# issue_comment and pull_request_review_comment are not eligible for required
+# checks; pull_request_review_thread is not an Actions trigger. CI completion is
+# handled by bounded polling inside this job. Thread resolution, or a CI re-run
+# after this check concluded FAIL, requires re-running the latest workflow run
+# (`gh run rerun <run-id> --repo <owner>/<repo>`) or the next push/review event.
+#
+# Permissions are read-only. Steps are shell-only using preinstalled gh and jq;
+# no actions/checkout and no third-party actions are used.
+
+name: pr-ready
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+
+concurrency:
+  group: pr-ready-${{ github.repository }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  # Bounded CI wait inside the job (seconds). Poll every 15s. If no non-pr-ready
+  # check appears within the appear window, fail ("no checks configured" is not a pass).
+  PR_READY_CI_WAIT_SECONDS: "1800"
+  PR_READY_POLL_SECONDS: "15"
+  PR_READY_CI_APPEAR_SECONDS: "180"
+  # How long to wait between mergeability retries when GitHub returns UNKNOWN.
+  PR_READY_MERGEABLE_RETRY_SECONDS: "5"
+  # Issue key pattern checked in the PR title (workspace issue_prefix is LOTU).
+  # Set to e.g. '(LOTU|DEV)-[0-9]+' for repos still using legacy DEV keys.
+  PR_READY_ISSUE_KEY_REGEX: 'LOTU-[0-9]+'
+  # Optional: set to the expected base branch (e.g. master) to automate condition
+  # 6a. Leave empty to report baseRefName as a MANUAL lead-judgment row.
+  PR_READY_EXPECTED_BASE: ''
+
+jobs:
+  pr-ready:
+    # The check-run name is the job name; branch protection must require `pr-ready`.
+    name: pr-ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Evaluate PR readiness gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+        run: |
+          #!/usr/bin/env bash
+          # pr-ready gate evaluator: shell + gh + jq only (no third-party actions).
+          set -uo pipefail
+
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          SUMMARY_FILE="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+
+          CI_WAIT_SECONDS="${PR_READY_CI_WAIT_SECONDS:-1800}"
+          CI_POLL_SECONDS="${PR_READY_POLL_SECONDS:-15}"
+          CI_APPEAR_SECONDS="${PR_READY_CI_APPEAR_SECONDS:-180}"
+          ISSUE_KEY_REGEX="${PR_READY_ISSUE_KEY_REGEX:-LOTU-[0-9]+}"
+          EXPECTED_BASE="${PR_READY_EXPECTED_BASE:-}"
+          MERGEABLE_RETRY_SECONDS="${PR_READY_MERGEABLE_RETRY_SECONDS:-5}"
+
+          # Exact lotus-reviewer marker format (single marker per review body):
+          #   <!-- lotus-reviewer head=<40-hex> block=<n> should-fix=<n> nit=<n> -->
+          MARKER_RE='<!--[[:space:]]*lotus-reviewer[[:space:]]+head=([0-9a-f]{40})[[:space:]]+block=([0-9]+)[[:space:]]+should-fix=([0-9]+)[[:space:]]+nit=([0-9]+)[[:space:]]*-->'
+
+          EVENT_NAME="${EVENT_NAME:-${GITHUB_EVENT_NAME:-unknown}}"
+          EVENT_ACTION="${EVENT_ACTION:-unknown}"
+          PR_NUMBER="${PR_NUMBER:-}"
+          GH_REPO="${GH_REPO:-${GITHUB_REPOSITORY:-}}"
+          export GH_REPO
+          export GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+
+          row_result=()
+          row_condition=()
+          row_evidence=()
+          overall_fail=0
+
+          add_row() {
+            local result="$1" condition="$2" evidence="$3"
+            row_result+=("$result")
+            row_condition+=("$condition")
+            row_evidence+=("$(printf '%s' "$evidence" | tr '\n' ' ' | sed -e 's/|/\\|/g' -e 's/  */ /g')")
+            if [ "$result" = "FAIL" ]; then overall_fail=1; fi
+          }
+
+          render_summary() {
+            local overall="$1" i
+            {
+              echo "## pr-ready: ${overall}"
+              echo
+              if [ -n "${pr_url:-}" ]; then
+                echo "**PR:** [#${PR_NUMBER:-?} — ${pr_title:-}](${pr_url})"
+              else
+                echo "**PR:** #${PR_NUMBER:-?}"
+              fi
+              echo
+              if [ -n "${head_sha:-}" ]; then
+                echo "**Head:** \`${head_sha}\` · **Base:** \`${base_ref:-}\` · **Author:** ${pr_author:-unknown} · **Draft:** ${pr_draft:-?} · **State:** ${pr_state:-?}  "
+                echo "**Merge:** mergeable=\`${final_mergeable:-?}\`, mergeStateStatus=\`${final_merge_state:-?}\`, reviewDecision=\`${final_review_decision:-}\`  "
+                echo "**Trigger:** \`${EVENT_NAME}/${EVENT_ACTION}\`  "
+                echo "**Head-marker rule:** latest review containing the lotus-reviewer marker; its commit and marker head must both equal the PR head."
+                echo
+              fi
+              echo "| Result | Condition | Evidence |"
+              echo "|---|---|---|"
+              if [ "${#row_result[@]}" -gt 0 ]; then
+                for i in "${!row_result[@]}"; do
+                  echo "| ${row_result[$i]} | ${row_condition[$i]} | ${row_evidence[$i]} |"
+                done
+              fi
+              echo
+              echo "_PASS = automated condition passed; FAIL = blocks and fails this check; MANUAL = lead judgment required before in_review (does not fail this check); N/A = not evaluated in this run._"
+              if [ -n "${unresolved_details:-}" ]; then
+                echo
+                echo "<details><summary>Unresolved review threads (${unresolved_count:-0})</summary>"
+                echo
+                printf '%s\n' "$unresolved_details"
+                echo
+                echo "</details>"
+              fi
+              if [ -n "${files_details:-}" ]; then
+                echo
+                echo "<details><summary>Changed files (${file_count:-0})</summary>"
+                echo
+                printf '%s\n' "$files_details"
+                echo
+                echo "</details>"
+              fi
+              echo
+              echo "_Marker contract: \`<!-- lotus-reviewer head=<40-hex-sha> block=<n> should-fix=<n> nit=<n> -->\` in the review body; a dismissed review does not satisfy the gate._"
+            } >> "$SUMMARY_FILE"
+          }
+
+          if [ -z "$GH_REPO" ] || ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            add_row FAIL "Event context" "missing repository or PR number (GH_REPO='${GH_REPO}', PR_NUMBER='${PR_NUMBER}', event=${EVENT_NAME}/${EVENT_ACTION}); expected pull_request or pull_request_review"
+            render_summary "FAIL"
+            exit 1
+          fi
+
+          OWNER="${GH_REPO%%/*}"
+          NAME="${GH_REPO##*/}"
+
+          fetch_pr_meta() {
+            gh pr view "$PR_NUMBER" --repo "$GH_REPO" \
+              --json number,url,title,body,isDraft,state,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,author
+          }
+
+          err_head() {
+            head -c 300 "$1" 2>/dev/null | tr '\n' ' '
+          }
+
+          if ! pr_json="$(fetch_pr_meta 2>"$WORK_DIR/pr.err")"; then
+            add_row FAIL "PR metadata" "gh pr view failed: $(err_head "$WORK_DIR/pr.err")"
+            render_summary "FAIL"
+            exit 1
+          fi
+
+          pr_url="$(printf '%s' "$pr_json" | jq -r '.url // ""')"
+          pr_title="$(printf '%s' "$pr_json" | jq -r '.title // ""')"
+          pr_author="$(printf '%s' "$pr_json" | jq -r '.author.login // ""')"
+          pr_state="$(printf '%s' "$pr_json" | jq -r '.state // ""')"
+          pr_draft="$(printf '%s' "$pr_json" | jq -r '.isDraft // false')"
+          head_sha="$(printf '%s' "$pr_json" | jq -r '.headRefOid // ""')"
+          base_ref="$(printf '%s' "$pr_json" | jq -r '.baseRefName // ""')"
+
+          if ! [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            add_row FAIL "PR metadata" "unexpected headRefOid: '${head_sha}'"
+            render_summary "FAIL"
+            exit 1
+          fi
+
+          # Precondition rows.
+          if [ "$pr_state" = "OPEN" ]; then
+            add_row PASS "Precondition: PR is open" "state=OPEN"
+          else
+            add_row FAIL "Precondition: PR is open" "state=${pr_state:-unknown}; the gate evaluates open PRs only"
+          fi
+          if [ "$pr_draft" = "true" ]; then
+            add_row FAIL "Precondition: PR is not a draft" "isDraft=true: mark the PR ready for review; ready_for_review re-triggers this workflow"
+          else
+            add_row PASS "Precondition: PR is not a draft" "isDraft=false"
+          fi
+
+          # ---------------------------------------------------------------------------
+          # Condition 2: repository CI green at the PR head.
+          # Poll until all non-pr-ready checks complete, a check fails, or the wait
+          # budget is exhausted. Bounded polling replaces check_run triggers because
+          # check_run/check_suite never fire for GitHub Actions check suites and are
+          # not eligible events for required status checks.
+          # ---------------------------------------------------------------------------
+          SUPERSEDED=0
+          CI_RESULT="N/A"
+          CI_EVIDENCE=""
+          if [ "$pr_draft" = "true" ]; then
+            CI_EVIDENCE="not evaluated while PR is a draft; re-evaluated on ready_for_review"
+          elif [ "$pr_state" != "OPEN" ]; then
+            CI_EVIDENCE="not evaluated: PR state=${pr_state:-unknown}"
+          else
+            start_epoch="$(date +%s)"
+            deadline=$((start_epoch + CI_WAIT_SECONDS))
+            appear_deadline=$((start_epoch + CI_APPEAR_SECONDS))
+            while :; do
+              now="$(date +%s)"
+              if ! meta="$(fetch_pr_meta 2>"$WORK_DIR/pr.err")"; then
+                CI_RESULT="FAIL"; CI_EVIDENCE="gh pr view failed during CI wait: $(err_head "$WORK_DIR/pr.err")"
+                break
+              fi
+              cur_head="$(printf '%s' "$meta" | jq -r '.headRefOid // ""')"
+              if [ "$cur_head" != "$head_sha" ]; then
+                SUPERSEDED=1
+                add_row FAIL "PR head stable during evaluation" "evaluation superseded: PR head moved from ${head_sha} to ${cur_head} during this run; a new run evaluates the new head"
+                break
+              fi
+              checks_tsv="$(printf '%s' "$meta" | jq -r '
+                def up: ascii_upcase;
+                (.statusCheckRollup // [])
+                | map(
+                    if ((.__typename // "") == "StatusContext") or (((.__typename // "") == "") and has("context")) then
+                      { kind: "status", name: (.context // ""),
+                        status: (if (((.state // "") | up) == "SUCCESS") or (((.state // "") | up) == "FAILURE") or (((.state // "") | up) == "ERROR") then "COMPLETED" else "PENDING" end),
+                        conclusion: ((.state // "") | up) }
+                    else
+                      { kind: "check", name: (.name // ""),
+                        status: (if (((.status // "") | up) == "") and (((.conclusion // "") | up) != "") then "COMPLETED" else ((.status // "") | up) end),
+                        conclusion: ((.conclusion // "") | up) }
+                    end
+                  )
+                | map(select(.name != "pr-ready"))
+                | .[]
+                | [.kind, .name, .status, .conclusion] | @tsv
+              ')"
+              total=0
+              pending_count=0
+              bad_count=0
+              all_names=""
+              pending_list=""
+              bad_list=""
+              while IFS=$'\t' read -r kind cname cstatus cconclusion; do
+                [ -z "${kind:-}" ] && continue
+                total=$((total + 1))
+                all_names="${all_names:+$all_names, }${cname:-<unnamed>}"
+                if [ "$cstatus" != "COMPLETED" ]; then
+                  pending_count=$((pending_count + 1))
+                  pending_list="${pending_list:+$pending_list, }${cname:-<unnamed>}(${cstatus:-PENDING})"
+                else
+                  case "$cconclusion" in
+                    SUCCESS|SKIPPED|NEUTRAL) ;;
+                    *)
+                      bad_count=$((bad_count + 1))
+                      bad_list="${bad_list:+$bad_list, }${cname:-<unnamed>}(${cconclusion:-NO_CONCLUSION})"
+                      ;;
+                  esac
+                fi
+              done <<< "$checks_tsv"
+
+              if [ "$bad_count" -gt 0 ]; then
+                CI_RESULT="FAIL"; CI_EVIDENCE="failing check(s): ${bad_list} (head ${head_sha})"
+                break
+              fi
+              if [ "$total" -gt 0 ] && [ "$pending_count" -eq 0 ]; then
+                CI_RESULT="PASS"; CI_EVIDENCE="all non-pr-ready checks completed green: ${all_names}"
+                break
+              fi
+              if [ "$total" -eq 0 ] && [ "$now" -ge "$appear_deadline" ]; then
+                CI_RESULT="FAIL"; CI_EVIDENCE="no repository CI checks reported within ${CI_APPEAR_SECONDS}s at head ${head_sha} ('no checks configured' is not a pass)"
+                break
+              fi
+              if [ "$now" -ge "$deadline" ]; then
+                if [ "$total" -eq 0 ]; then
+                  CI_RESULT="FAIL"; CI_EVIDENCE="no repository CI checks reported after ${CI_WAIT_SECONDS}s at head ${head_sha} ('no checks configured' is not a pass)"
+                else
+                  CI_RESULT="FAIL"; CI_EVIDENCE="timed out after ${CI_WAIT_SECONDS}s waiting for CI: ${pending_list}"
+                fi
+                break
+              fi
+              sleep "$CI_POLL_SECONDS"
+            done
+          fi
+
+          if [ "$SUPERSEDED" -eq 1 ]; then
+            render_summary "FAIL"
+            exit 1
+          fi
+
+          # Final metadata snapshot. `mergeable` can be UNKNOWN right after a push;
+          # retry briefly before treating it as a failure.
+          final_meta=""
+          attempt=1
+          while [ "$attempt" -le 6 ]; do
+            if ! final_meta="$(fetch_pr_meta 2>"$WORK_DIR/pr.err")"; then
+              add_row FAIL "PR metadata" "gh pr view failed: $(err_head "$WORK_DIR/pr.err")"
+              render_summary "FAIL"
+              exit 1
+            fi
+            f_head="$(printf '%s' "$final_meta" | jq -r '.headRefOid // ""')"
+            if [ "$f_head" != "$head_sha" ]; then
+              add_row FAIL "PR head stable during evaluation" "evaluation superseded: PR head moved from ${head_sha} to ${f_head} during this run"
+              render_summary "FAIL"
+              exit 1
+            fi
+            f_mergeable="$(printf '%s' "$final_meta" | jq -r '.mergeable // ""')"
+            if [ "$f_mergeable" != "UNKNOWN" ] || [ "$attempt" -ge 6 ] || [ "$pr_draft" = "true" ]; then
+              break
+            fi
+            sleep "$MERGEABLE_RETRY_SECONDS"
+            attempt=$((attempt + 1))
+          done
+
+          pr_title="$(printf '%s' "$final_meta" | jq -r '.title // ""')"
+          pr_state="$(printf '%s' "$final_meta" | jq -r '.state // ""')"
+          pr_draft="$(printf '%s' "$final_meta" | jq -r '.isDraft // false')"
+          base_ref="$(printf '%s' "$final_meta" | jq -r '.baseRefName // ""')"
+          final_mergeable="$(printf '%s' "$final_meta" | jq -r '.mergeable // ""')"
+          final_merge_state="$(printf '%s' "$final_meta" | jq -r '.mergeStateStatus // ""')"
+          final_review_decision="$(printf '%s' "$final_meta" | jq -r '.reviewDecision // ""')"
+          pr_head="$head_sha"
+
+          # ---------------------------------------------------------------------------
+          # Condition 1 + condition 3 (verdict): latest review carrying the marker.
+          # ---------------------------------------------------------------------------
+          # shellcheck disable=SC2016 # GraphQL variables, not shell expansion
+          REVIEWS_QUERY='query($owner: String!, $repo: String!, $number: Int!) {
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) {
+                reviews(last: 100) {
+                  totalCount
+                  nodes { author { login } state submittedAt updatedAt commit { oid } body url }
+                }
+              }
+            }
+          }'
+
+          REVIEW_RESULT="FAIL"
+          REVIEW_EVIDENCE=""
+          VERDICT_RESULT="N/A"
+          VERDICT_EVIDENCE=""
+
+          reviews_err=""
+          if ! gh api graphql -f query="$REVIEWS_QUERY" -F owner="$OWNER" -F repo="$NAME" -F number="$PR_NUMBER" > "$WORK_DIR/reviews.json" 2>"$WORK_DIR/reviews.err"; then
+            reviews_err="$(err_head "$WORK_DIR/reviews.err")"
+          fi
+          if [ -z "$reviews_err" ] && ! jq -e '.data.repository.pullRequest.reviews.nodes' "$WORK_DIR/reviews.json" >/dev/null 2>&1; then
+            if jq -e '(.errors // []) | length > 0' "$WORK_DIR/reviews.json" >/dev/null 2>&1; then
+              reviews_err="$(jq -r '[.errors[].message] | join("; ")' "$WORK_DIR/reviews.json" 2>/dev/null | head -c 300)"
+            else
+              reviews_err="unexpected GraphQL response shape"
+            fi
+          fi
+
+          if [ -n "$reviews_err" ]; then
+            REVIEW_EVIDENCE="GraphQL reviews query failed: ${reviews_err}"
+            VERDICT_EVIDENCE="review query failed"
+          else
+            marker_found=0
+            marker_head=""
+            marker_block=""
+            marker_should=""
+            marker_nit=""
+            review_state=""
+            review_url=""
+            review_author=""
+            review_submitted=""
+            review_commit=""
+            while IFS=$'\x1f' read -r r_state r_submitted r_commit r_author r_url r_body_b64; do
+              [ -z "${r_state:-}${r_body_b64:-}" ] && continue
+              r_body="$(printf '%s' "$r_body_b64" | base64 --decode 2>/dev/null || true)"
+              if [[ "$r_body" =~ $MARKER_RE ]]; then
+                marker_found=1
+                marker_head="${BASH_REMATCH[1]}"
+                marker_block="${BASH_REMATCH[2]}"
+                marker_should="${BASH_REMATCH[3]}"
+                marker_nit="${BASH_REMATCH[4]}"
+                review_state="$r_state"
+                review_url="$r_url"
+                review_author="$r_author"
+                review_submitted="$r_submitted"
+                review_commit="$r_commit"
+              fi
+            done < <(jq -r '
+              .data.repository.pullRequest.reviews.nodes
+              | sort_by([(.submittedAt // ""), (.updatedAt // "")])
+              | .[]
+              | [ (.state // ""), (.submittedAt // ""), (.commit.oid // ""),
+                  (.author.login // ""), (.url // ""), ((.body // "") | @base64) ]
+              | join("\u001f")
+            ' "$WORK_DIR/reviews.json")
+
+            if [ "$marker_found" -eq 0 ]; then
+              REVIEW_EVIDENCE="no submitted review body contains the lotus-reviewer marker; expected at head ${pr_head}"
+              VERDICT_EVIDENCE="no marker review found"
+            elif [ "$review_state" = "DISMISSED" ]; then
+              REVIEW_EVIDENCE="latest marker review is DISMISSED (${review_url:-no url}, submitted ${review_submitted}); a dismissed review does not satisfy the gate"
+              VERDICT_EVIDENCE="latest marker review was dismissed"
+            else
+              review_problem=""
+              if [ -n "$review_commit" ] && [ "$review_commit" != "$pr_head" ]; then
+                review_problem="review commit ${review_commit}"
+              fi
+              if [ "$marker_head" != "$pr_head" ]; then
+                review_problem="${review_problem:+$review_problem; }marker head=${marker_head}"
+              fi
+              if [ -n "$review_problem" ]; then
+                REVIEW_EVIDENCE="${review_problem} != PR head ${pr_head} (state=${review_state}, submitted ${review_submitted}, ${review_url:-no url}); re-review at head"
+                VERDICT_EVIDENCE="marker review is not at the PR head"
+              else
+                REVIEW_RESULT="PASS"
+                REVIEW_EVIDENCE="latest marker review by ${review_author:-unknown} is at head ${pr_head} (state=${review_state}, submitted ${review_submitted}, ${review_url:-no url})"
+                if [ "$marker_block" = "0" ]; then
+                  VERDICT_RESULT="PASS"
+                  VERDICT_EVIDENCE="block=0, should-fix=${marker_should}, nit=${marker_nit}"
+                else
+                  VERDICT_RESULT="FAIL"
+                  VERDICT_EVIDENCE="block=${marker_block}, should-fix=${marker_should}, nit=${marker_nit}"
+                fi
+              fi
+            fi
+          fi
+
+          # ---------------------------------------------------------------------------
+          # Condition 3 (threads): unresolved review threads across the PR (paginated).
+          # ---------------------------------------------------------------------------
+          # shellcheck disable=SC2016 # GraphQL variables, not shell expansion
+          THREADS_QUERY='query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) {
+                reviewThreads(first: 100, after: $endCursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes {
+                    id
+                    isResolved
+                    isOutdated
+                    path
+                    line
+                    originalLine
+                    comments(first: 1) { nodes { author { login } body } }
+                  }
+                }
+              }
+            }
+          }'
+
+          THREADS_RESULT="FAIL"
+          THREADS_EVIDENCE=""
+          unresolved_details=""
+          unresolved_count=0
+          threads_err=""
+          if ! gh api graphql --paginate --slurp -f query="$THREADS_QUERY" -F owner="$OWNER" -F repo="$NAME" -F number="$PR_NUMBER" > "$WORK_DIR/threads.json" 2>"$WORK_DIR/threads.err"; then
+            threads_err="$(err_head "$WORK_DIR/threads.err")"
+          fi
+          if [ -z "$threads_err" ] && ! jq -e . "$WORK_DIR/threads.json" >/dev/null 2>&1; then
+            threads_err="invalid JSON from GraphQL"
+          fi
+          if [ -z "$threads_err" ] && jq -e '[.[] | (.errors // []) | length > 0] | any' "$WORK_DIR/threads.json" >/dev/null 2>&1; then
+            threads_err="$(jq -r '[.[]? | (.errors // [])[] | .message] | join("; ")' "$WORK_DIR/threads.json" 2>/dev/null | head -c 300)"
+          fi
+          if [ -z "$threads_err" ] && ! jq -e '[.[] | .data.repository.pullRequest.reviewThreads.nodes] | length > 0' "$WORK_DIR/threads.json" >/dev/null 2>&1; then
+            threads_err="unexpected GraphQL response shape"
+          fi
+
+          if [ -n "$threads_err" ]; then
+            THREADS_EVIDENCE="GraphQL reviewThreads query failed: ${threads_err}"
+          else
+            jq '[.[] | .data.repository.pullRequest.reviewThreads.nodes[]]' "$WORK_DIR/threads.json" > "$WORK_DIR/allthreads.json"
+            thread_total="$(jq 'length' "$WORK_DIR/allthreads.json")"
+            unresolved_count="$(jq '[.[] | select(.isResolved == false)] | length' "$WORK_DIR/allthreads.json")"
+            if [ "$unresolved_count" -eq 0 ]; then
+              THREADS_RESULT="PASS"
+              THREADS_EVIDENCE="0 unresolved threads (of ${thread_total} review thread(s))"
+            else
+              unresolved_list="$(jq -r '
+                [ .[] | select(.isResolved == false)
+                  | ((.path // "?") + ":" + (((.originalLine // .line // 0) | tostring))) +
+                    (if .isOutdated then " (outdated)" else "" end) +
+                    (if ((.comments.nodes[0].author.login // "")) != "" then " @" + .comments.nodes[0].author.login else "" end)
+                ]
+                | .[0:5] | join(", ")
+              ' "$WORK_DIR/allthreads.json")"
+              suffix=""
+              if [ "$unresolved_count" -gt 5 ]; then
+                suffix=", +$((unresolved_count - 5)) more"
+              fi
+              THREADS_EVIDENCE="${unresolved_count} unresolved thread(s): ${unresolved_list}${suffix}; resolve each after verifying the fix or recording an owner ruling"
+              unresolved_details="$(jq -r '
+                .[] | select(.isResolved == false)
+                | "- `" + (.path // "?") + ":" + ((.originalLine // .line // 0) | tostring) + "`" +
+                  (if .isOutdated then " _(outdated)_" else "" end) +
+                  (if ((.comments.nodes[0].author.login // "")) != "" then " — @" + .comments.nodes[0].author.login else "" end) +
+                  (if (((.comments.nodes[0].body // "") | gsub("[\r\n]+"; " ") | length) > 0) then " — " + (((.comments.nodes[0].body // "") | gsub("[\r\n]+"; " ")) | .[0:160]) else "" end)
+              ' "$WORK_DIR/allthreads.json")"
+            fi
+          fi
+
+          # ---------------------------------------------------------------------------
+          # Condition 4 (manual): scope audit evidence — complete changed-file list.
+          # ---------------------------------------------------------------------------
+          file_count=0
+          removed_count=0
+          files_details=""
+          files_err=""
+          if gh api --paginate "repos/${GH_REPO}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[] | [(.status // ""), (.filename // "")] | @tsv' > "$WORK_DIR/files.tsv" 2>"$WORK_DIR/files.err"; then
+            file_count="$(wc -l < "$WORK_DIR/files.tsv" | tr -d ' ')"
+            file_count=$((file_count + 0))
+            removed_count="$(awk -F '\t' '$1 == "removed" { n++ } END { print n + 0 }' "$WORK_DIR/files.tsv")"
+            files_details="$(awk -F '\t' '{ printf "- %s `%s`\n", $1, $2 }' "$WORK_DIR/files.tsv")"
+          else
+            files_err="$(err_head "$WORK_DIR/files.err")"
+          fi
+
+          # ---------------------------------------------------------------------------
+          # Compose the table in gate-condition order.
+          # ---------------------------------------------------------------------------
+          add_row "$REVIEW_RESULT" "1. Review at PR head SHA (marker + review commit)" "$REVIEW_EVIDENCE"
+          add_row "$CI_RESULT" "2. Repository CI green at head SHA" "$CI_EVIDENCE"
+          add_row "$VERDICT_RESULT" "3a. Reviewer verdict: 0 block" "$VERDICT_EVIDENCE"
+          add_row "$THREADS_RESULT" "3b. No unresolved review threads (should-fix fixed or owner-ruled)" "$THREADS_EVIDENCE"
+
+          if [ -z "$files_err" ]; then
+            add_row "MANUAL" "4. Scope audit: changed files within allowed paths; no test/check/assertion deleted without a boundary note" "lead judgment: ${file_count} changed file(s), ${removed_count} removed (all listed below); compare against the card's allowed set and boundary notes"
+          else
+            add_row "MANUAL" "4. Scope audit: changed files within allowed paths; no test/check/assertion deleted without a boundary note" "lead judgment; changed-file list unavailable: ${files_err}"
+          fi
+
+          if [[ "$pr_title" =~ $ISSUE_KEY_REGEX ]]; then
+            add_row PASS "5a. PR title carries the issue key" "matched '${BASH_REMATCH[0]}' (pattern: ${ISSUE_KEY_REGEX}); lead confirms it is the card's Multica issue key"
+          else
+            add_row FAIL "5a. PR title carries the issue key" "no match for /${ISSUE_KEY_REGEX}/ in title: ${pr_title}"
+          fi
+
+          body_len="$(printf '%s' "$final_meta" | jq -r '(.body // "") | length')"
+          body_note="lead judgment: verify changes, verify command + exit/count, and open items match head ${pr_head}"
+          if [ "$body_len" -eq 0 ]; then
+            body_note="${body_note}; body is empty"
+          fi
+          add_row "MANUAL" "5b. PR body accurate at head SHA" "${body_note} (body: ${body_len} chars)"
+
+          if [ -n "$EXPECTED_BASE" ]; then
+            if [ "$base_ref" = "$EXPECTED_BASE" ]; then
+              add_row PASS "6a. Base is card target branch" "baseRefName=${base_ref} matches PR_READY_EXPECTED_BASE"
+            else
+              add_row FAIL "6a. Base is card target branch" "baseRefName=${base_ref} != PR_READY_EXPECTED_BASE=${EXPECTED_BASE}"
+            fi
+          else
+            add_row "MANUAL" "6a. Base is card target branch" "lead judgment: actual baseRefName=${base_ref} (set PR_READY_EXPECTED_BASE to automate equality)"
+          fi
+
+          if [ "$pr_draft" = "true" ]; then
+            add_row "N/A" "6b. Mergeable: no conflicts" "not evaluated while PR is a draft"
+            add_row "N/A" "6c. Mergeable: not behind base" "not evaluated while PR is a draft"
+          else
+            case "${final_mergeable:-}" in
+              MERGEABLE)
+                add_row PASS "6b. Mergeable: no conflicts" "mergeable=MERGEABLE, mergeStateStatus=${final_merge_state:-}"
+                ;;
+              CONFLICTING)
+                add_row FAIL "6b. Mergeable: no conflicts" "mergeable=CONFLICTING, mergeStateStatus=${final_merge_state:-}: resolve conflicts with ${base_ref}"
+                ;;
+              *)
+                add_row FAIL "6b. Mergeable: no conflicts" "mergeable=${final_mergeable:-<empty>}: GitHub did not return a mergeability result; rerun this check"
+                ;;
+            esac
+            case "${final_merge_state:-}" in
+              BEHIND)
+                add_row FAIL "6c. Mergeable: not behind base" "mergeStateStatus=BEHIND: merge or rebase ${base_ref} into the branch"
+                ;;
+              "")
+                add_row FAIL "6c. Mergeable: not behind base" "mergeStateStatus=<empty>: could not determine whether the branch is behind"
+                ;;
+              UNKNOWN)
+                add_row FAIL "6c. Mergeable: not behind base" "mergeStateStatus=UNKNOWN: could not determine whether the branch is behind; rerun this check"
+                ;;
+              *)
+                add_row PASS "6c. Mergeable: not behind base" "mergeStateStatus=${final_merge_state}, mergeable=${final_mergeable:-}"
+                ;;
+            esac
+          fi
+
+          if [ "$overall_fail" -ne 0 ]; then
+            render_summary "FAIL"
+            echo "::error::pr-ready: one or more automated gate conditions failed; see the Job Summary"
+            exit 1
+          fi
+
+          render_summary "PASS"
+          echo "pr-ready: all automated gate conditions passed (manual rows remain lead judgment; see the Job Summary)"
+          exit 0
